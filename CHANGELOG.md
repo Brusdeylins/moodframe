@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 2.1.6 (unreleased)
+## 2.1.6 (2026-11-28)
 
 ### FEATURE
 - Saved images: besides name and description, a saved image has an optional prompt instruction (e.g. "Show the
