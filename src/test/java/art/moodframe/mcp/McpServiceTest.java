@@ -97,7 +97,7 @@ class McpServiceTest {
 
     @Test
     void theCommandAddsTheServerToClaudeCode() {
-        assertEquals("claude mcp add --transport http moodframe http://127.0.0.1:8765/mcp --header "
+        assertEquals("claude mcp add --scope user --transport http moodframe http://127.0.0.1:8765/mcp --header "
                 + "\"Authorization: Bearer abc\"", McpService.command(8765, "abc"));
     }
 }

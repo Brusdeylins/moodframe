@@ -152,14 +152,14 @@ public class McpService {
     }
 
     /**
-     * The command that adds the server to Claude Code.
+     * The command that adds the server to Claude Code in user scope, for all its sessions.
      *
      * @param port  the port
      * @param token the token
      * @return the command line
      */
     public static String command(int port, String token) {
-        return "claude mcp add --transport http moodframe http://127.0.0.1:" + port + McpServer.PATH
+        return "claude mcp add --scope user --transport http moodframe http://127.0.0.1:" + port + McpServer.PATH
                 + " --header \"Authorization: Bearer " + token + "\"";
     }
 }

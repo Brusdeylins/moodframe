@@ -90,10 +90,11 @@ working on.
 1. **Enable:** Settings → MCP → Enable MCP server. The server listens on 127.0.0.1 only, on port 8765 unless you choose
    another one.
 2. **Token:** every request has to carry the token MoodFrame creates; Generate New replaces it.
-3. **Connect Claude Code:** copy the command from the settings, which includes the token, and run it in a terminal:
+3. **Connect Claude Code:** copy the command from the settings, which includes the token, and run it in a terminal; it
+   registers the server for your user, so every Claude Code session on this computer sees it:
 
 ```bash
-claude mcp add --transport http moodframe http://127.0.0.1:8765/mcp --header "Authorization: Bearer <token>"
+claude mcp add --scope user --transport http moodframe http://127.0.0.1:8765/mcp --header "Authorization: Bearer <token>"
 ```
 
 The tools:
