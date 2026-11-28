@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.5 (2026-11-28)
+
+### BUGFIX
+- MCP: the command in the settings registers the server for the user (`--scope user`), so every Claude Code session
+  sees it, not only the one in the directory where the command ran
+
 ## 2.1.4 (2026-11-19)
 
 ### FEATURE
