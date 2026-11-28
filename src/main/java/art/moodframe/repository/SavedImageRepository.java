@@ -47,8 +47,9 @@ public class SavedImageRepository {
      */
     public boolean insert(SavedImage image) throws SQLException {
         String sql = """
-            INSERT INTO saved_images (id, name, file, width, height, sha256, description, favorite, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO saved_images (id, name, file, width, height, sha256, description, instruction, favorite,
+                created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
 
         try (Connection conn = database.getConnection();
@@ -60,8 +61,9 @@ public class SavedImageRepository {
             stmt.setInt(5, image.height());
             stmt.setString(6, image.sha256());
             stmt.setString(7, image.description());
-            stmt.setBoolean(8, image.favorite());
-            stmt.setTimestamp(9, Timestamp.valueOf(image.createdAt()));
+            stmt.setString(8, image.instruction());
+            stmt.setBoolean(9, image.favorite());
+            stmt.setTimestamp(10, Timestamp.valueOf(image.createdAt()));
             return stmt.executeUpdate() > 0;
         }
     }
@@ -88,6 +90,19 @@ public class SavedImageRepository {
      */
     public boolean describe(String id, String description) throws SQLException {
         return update("UPDATE saved_images SET description = ? WHERE id = ? AND deleted_at IS NULL", description,
+                id) > 0;
+    }
+
+    /**
+     * Gives an image in use a new prompt instruction.
+     *
+     * @param id          the id
+     * @param instruction the instruction, null for none
+     * @return true if it was changed
+     * @throws SQLException if the database fails
+     */
+    public boolean instruct(String id, String instruction) throws SQLException {
+        return update("UPDATE saved_images SET instruction = ? WHERE id = ? AND deleted_at IS NULL", instruction,
                 id) > 0;
     }
 
@@ -127,17 +142,18 @@ public class SavedImageRepository {
     }
 
     /**
-     * Takes an image out of the trash, back into use, under a name and with a description.
+     * Takes an image out of the trash, back into use, under a name and with a description and an instruction.
      *
      * @param id          the id
      * @param name        the name, which no image in use has
      * @param description the description, null for none
+     * @param instruction the prompt instruction, null for none
      * @return true if it was in the trash and is in use now
      * @throws SQLException if the database fails, e.g. the name is taken
      */
-    public boolean restore(String id, String name, String description) throws SQLException {
-        return update("UPDATE saved_images SET deleted_at = NULL, name = ?, description = ? "
-                + "WHERE id = ? AND deleted_at IS NOT NULL", name, description, id) > 0;
+    public boolean restore(String id, String name, String description, String instruction) throws SQLException {
+        return update("UPDATE saved_images SET deleted_at = NULL, name = ?, description = ?, instruction = ? "
+                + "WHERE id = ? AND deleted_at IS NOT NULL", name, description, instruction, id) > 0;
     }
 
     /**
@@ -247,7 +263,8 @@ public class SavedImageRepository {
         Timestamp createdAt = rs.getTimestamp("created_at");
         Timestamp deletedAt = rs.getTimestamp("deleted_at");
         return new SavedImage(rs.getString("id"), rs.getString("name"), rs.getString("file"), rs.getInt("width"),
-                rs.getInt("height"), rs.getString("sha256"), rs.getString("description"), rs.getBoolean("favorite"),
+                rs.getInt("height"), rs.getString("sha256"), rs.getString("description"),
+                rs.getString("instruction"), rs.getBoolean("favorite"),
                 createdAt != null ? createdAt.toLocalDateTime() : null,
                 deletedAt != null ? deletedAt.toLocalDateTime() : null);
     }

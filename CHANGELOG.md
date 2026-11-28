@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.6 (unreleased)
+
+### FEATURE
+- Saved images: besides name and description, a saved image has an optional prompt instruction (e.g. "Show the
+  lettering in white on a dark background"); an order that sends the image adds it to the prompt as a line
+  `Image <n>: <instruction>` for its position, so the instructions of several images never mix; edited in the dialogs
+  of the saved images, shown in their tooltips, found by their search and kept by export, import and trash; MCP
+  (`list_saved_images`, `generate`, `preview_generation`) and the brainstorm see it
+
 ## 2.1.5 (2026-11-28)
 
 ### BUGFIX

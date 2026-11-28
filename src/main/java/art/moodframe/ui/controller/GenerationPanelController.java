@@ -542,9 +542,9 @@ public class GenerationPanelController {
         return modelParameters();
     }
 
-    /** The Base64 data of the attached images that are ready to be sent, in their order. */
-    public java.util.List<String> attachedImagesBase64() {
-        return attachments.base64();
+    /** The attached images that are ready to be sent, in their order: their Base64 data and their saved images. */
+    GenerationAttachments.Sent attachedImagesToSend() {
+        return attachments.sent();
     }
 
     /**

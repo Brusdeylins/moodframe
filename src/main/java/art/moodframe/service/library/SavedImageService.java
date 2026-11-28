@@ -27,8 +27,8 @@ import java.util.UUID;
 
 /**
  * The saved images of the library, e.g. logos, word marks or product photos, which the user attaches to an order again
- * and again: saved once with a name and a description, chosen later in the main window, by an AI agent over MCP and by
- * the brainstorm, without the user interface.
+ * and again: saved once with a name, a description and a prompt instruction, chosen later in the main window, by an AI
+ * agent over MCP and by the brainstorm, without the user interface.
  *
  * <p>A saved image keeps a copy of its file in the folder of the saved images, named by its SHA-256, so the same file
  * is stored only once and stays when the file it came from is gone. An image in the trash keeps its file until it is
@@ -175,9 +175,10 @@ public class SavedImageService {
      * @param source      the image file, PNG, JPEG or WebP
      * @param name        the name, which no other image in use may have
      * @param description what it shows and when it fits, null or blank for none
+     * @param instruction what the image model does with it, null or blank for none
      * @return what happened, with the image
      */
-    public synchronized Saved save(Path source, String name, String description) {
+    public synchronized Saved save(Path source, String name, String description, String instruction) {
         String trimmed = name != null ? name.trim() : "";
         String extension = extensionOf(source);
         ImageSize size = Files.isRegularFile(source) ? ImageSize.read(source) : null;
@@ -201,20 +202,21 @@ public class SavedImageService {
         if (exists(trimmed))
             return new Saved(Outcome.NAME_TAKEN, null);
 
-        String text = description != null && !description.isBlank() ? description.trim() : null;
+        String text = textOrNull(description);
+        String order = textOrNull(instruction);
         String file = hash + "." + (extension.equals("jpeg") ? "jpg" : extension);
         if (!copy(source, file))
             return new Saved(Outcome.FAILED, null);
 
         /*  The file of an image in the trash brings it back under the new name  */
         if (same != null) {
-            boolean restored = access.call(() -> repository.restore(same.id(), trimmed, text), false,
+            boolean restored = access.call(() -> repository.restore(same.id(), trimmed, text, order), false,
                     "Failed to restore the saved image " + same.id());
             return changed(restored, same.id()) ? new Saved(Outcome.SAVED, find(same.id()))
                     : new Saved(Outcome.FAILED, null);
         }
         SavedImage image = new SavedImage(UUID.randomUUID().toString(), trimmed, file, size.width(), size.height(),
-                hash, text, false, LocalDateTime.now(), null);
+                hash, text, order, false, LocalDateTime.now(), null);
         if (!changed(access.call(() -> repository.insert(image), false, "Failed to save the image " + trimmed),
                 image.id())) {
             deleteFile(file);
@@ -263,9 +265,22 @@ public class SavedImageService {
      * @return true if it was changed
      */
     public synchronized boolean describe(String id, String description) {
-        String text = description != null && !description.isBlank() ? description.trim() : null;
+        String text = textOrNull(description);
         return changed(access.call(() -> repository.describe(id, text), false,
                 "Failed to describe the saved image " + id), id);
+    }
+
+    /**
+     * Gives a saved image in use a new prompt instruction.
+     *
+     * @param id          the id
+     * @param instruction what the image model does with it, null or blank for none
+     * @return true if it was changed
+     */
+    public synchronized boolean instruct(String id, String instruction) {
+        String text = textOrNull(instruction);
+        return changed(access.call(() -> repository.instruct(id, text), false,
+                "Failed to change the instruction of the saved image " + id), id);
     }
 
     /**
@@ -303,8 +318,8 @@ public class SavedImageService {
         if (image == null)
             return false;
         String name = freeName(image.name());
-        return changed(access.call(() -> repository.restore(id, name, image.description()), false,
-                "Failed to restore the saved image " + id), id);
+        return changed(access.call(() -> repository.restore(id, name, image.description(), image.instruction()),
+                false, "Failed to restore the saved image " + id), id);
     }
 
     /**
@@ -324,8 +339,8 @@ public class SavedImageService {
     }
 
     /**
-     * Exports the saved images in use as plain data for the backup of the settings: name, description, favorite, the
-     * name of the file and the file itself in Base64, so the backup stays one file. An image in the trash or one whose
+     * Exports the saved images in use as plain data for the backup of the settings: name, description, instruction,
+     * favorite, the name of the file and the file itself in Base64, so the backup stays one file. An image in the trash or one whose
      * file is gone is passed over. Reads files, so it runs off the JavaFX thread.
      *
      * @return one map per image
@@ -344,6 +359,7 @@ public class SavedImageService {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("name", image.name());
             entry.put("description", image.description());
+            entry.put("instruction", image.instruction());
             entry.put("favorite", image.favorite());
             entry.put("file", image.file());
             entry.put("data", Base64.getEncoder().encodeToString(data));
@@ -354,8 +370,8 @@ public class SavedImageService {
 
     /**
      * Adds saved images from plain data (see {@link #exportCustom()}) next to the saved images in use, each saved like
-     * by {@link #save}: the same file is not stored twice, and a name that is taken gets the next free one. Reads and
-     * writes files, so it runs off the JavaFX thread.
+     * by {@link #save}: the same file is not stored twice, and a name that is taken gets the next free one. An export
+     * without instruction imports without one. Reads and writes files, so it runs off the JavaFX thread.
      *
      * @param entries the images as maps
      * @return the number of imported images
@@ -366,13 +382,14 @@ public class SavedImageService {
             String name = entry.get("name") instanceof String text ? text.trim() : "";
             String file = entry.get("file") instanceof String text ? text : "";
             String description = entry.get("description") instanceof String text ? text : null;
+            String instruction = entry.get("instruction") instanceof String text ? text : null;
             if (name.isEmpty() || !(entry.get("data") instanceof String data))
                 continue;
             Path source = null;
             try {
                 source = Files.createTempFile("saved-image-", "." + extensionOf(Path.of(file)));
                 Files.write(source, Base64.getDecoder().decode(data));
-                Saved saved = save(source, freeName(name), description);
+                Saved saved = save(source, freeName(name), description, instruction);
                 if (saved.outcome() != Outcome.SAVED)
                     continue;
                 boolean favorite = Boolean.TRUE.equals(entry.get("favorite"));
@@ -405,6 +422,11 @@ public class SavedImageService {
         while (exists(name + " (" + counter + ")"))
             counter++;
         return name + " (" + counter + ")";
+    }
+
+    /*  the text trimmed, null if it is null or blank  */
+    private static String textOrNull(String text) {
+        return text != null && !text.isBlank() ? text.trim() : null;
     }
 
     private void deleteFile(String file) {

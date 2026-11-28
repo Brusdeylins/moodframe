@@ -75,7 +75,8 @@ class BrainstormLibraryTest {
         BufferedImage pixels = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
         Path file = home.resolve("logo.png");
         ImageIO.write(pixels, "png", file.toFile());
-        logo = savedImages.save(file, "ACME Logo", "the company logo, for every advertisement").image();
+        logo = savedImages.save(file, "ACME Logo", "the company logo, for every advertisement",
+                "Show the lettering in white").image();
 
         tools = new BrainstormTools(gemini, null, new BrainstormLibrary(moods, frames, favorites, savedImages),
                 Runnable::run);
@@ -157,13 +158,14 @@ class BrainstormLibraryTest {
     }
 
     @Test
-    void listsTheSavedImagesWithNameAndDescription() {
+    void listsTheSavedImagesWithNameDescriptionAndInstruction() {
         JSONObject image = call("list_saved_images", new JSONObject(), new ArrayList<>())
                 .getJSONArray("saved_images").getJSONObject(0);
 
         assertEquals(logo.id(), image.getString("id"));
         assertEquals("ACME Logo", image.getString("name"));
         assertEquals("the company logo, for every advertisement", image.getString("description"));
+        assertEquals("Show the lettering in white", image.getString("instruction"));
     }
 
     @Test

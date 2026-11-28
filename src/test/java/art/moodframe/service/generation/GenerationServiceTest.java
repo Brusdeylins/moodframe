@@ -14,6 +14,7 @@ import art.moodframe.model.GenerationModel;
 import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.model.Mood;
 import art.moodframe.model.PromptBlock;
+import art.moodframe.model.SavedImage;
 import art.moodframe.service.chat.ChatHistoryService;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.library.LibraryEvents;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.io.File;
+import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -108,6 +111,19 @@ class GenerationServiceTest {
         return order("an apple", null, modelId, 1, target);
     }
 
+    /*  a saved image with a prompt instruction, null for none  */
+    private static SavedImage saved(String name, String instruction) {
+        return new SavedImage(name, name, name + ".png", 8, 8, name, "what it shows", instruction, false,
+                LocalDateTime.now(), null);
+    }
+
+    /*  an order with an attachment and one reference image per position, a saved image or null at each  */
+    private GenerationOrder withSaved(String prompt, String modelId, List<SavedImage> saved) {
+        return new GenerationOrder(chat, prompt, null, null, false, WIDE_2K, modelId, 1, parameters(null),
+                new File("attached.png"), saved.stream().map((SavedImage image) -> "aW1hZ2U=").toList(),
+                ChatEntry.Source.UI, saved);
+    }
+
     /*  the requests handed to the provider, in their order  */
     private List<ImageGenerationRequest> sent() {
         ArgumentCaptor<ImageGenerationRequest> request = ArgumentCaptor.forClass(ImageGenerationRequest.class);
@@ -179,6 +195,61 @@ class GenerationServiceTest {
         assertDoesNotThrow(() -> service.submit(order("a".repeat(2001), null, "NANO_BANANA2_1K", 1, WIDE_2K)));
         assertEquals(GenerationService.Failure.EMPTY_PROMPT,
                 failure(() -> service.submit(order(" ", null, "FLUX2_PRO", 1, WIDE_2K))));
+    }
+
+    @Test
+    void addsTheInstructionOfASavedImageAsOneLineNamedByItsPosition() throws Exception {
+        SavedImage logo = saved("msg-Logo", "Show the lettering and the dot\n  in white on a dark background");
+        GenerationOrder order = withSaved("a poster", "FLUX2_PRO", Arrays.asList(null, logo));
+        String expected = "a poster\nImage 2: Show the lettering and the dot in white on a dark background";
+
+        assertEquals(expected, service.preview(order).prompt(), "one line, its line break joined, no name");
+        ChatEntry entry = service.submit(order).entry();
+        assertEquals(expected, sent().get(0).getPrompt());
+        assertEquals(expected, entry.getEnhancedPrompt(), "the entry keeps the final prompt");
+        assertEquals("a poster", entry.getUserPrompt(), "the copy button gets the prompt without the line");
+        assertEquals(List.of(logo.id()), entry.getSavedImageIds());
+
+        /*  Reused and sent again with the saved image, the line is added once  */
+        service.submit(withSaved(entry.getUserPrompt(), "FLUX2_PRO", Arrays.asList(null, logo)));
+        assertEquals(expected, sent().get(1).getPrompt());
+
+        /*  A saved image without instruction adds nothing  */
+        assertEquals("a poster", service.preview(withSaved("a poster", "FLUX2_PRO",
+                Arrays.asList(null, saved("Word Mark", null)))).prompt());
+    }
+
+    @Test
+    void aModelTakingOneImageCountsOnlyImage1() throws Exception {
+        SavedImage logo = saved("msg-Logo", "Show the logo in white");
+
+        assertEquals("a wave", service.preview(withSaved("a wave", "OMNI_720P", Arrays.asList(null, logo))).prompt(),
+                "image 2 is not sent");
+        assertEquals("a wave\nImage 1: Show the logo in white",
+                service.preview(withSaved("a wave", "OMNI_720P", List.of(logo))).prompt(), "the start frame is sent");
+    }
+
+    @Test
+    void keepsTheInstructionsOfTwoSavedImagesApart() throws Exception {
+        GenerationOrder order = withSaved("a poster", "NANO_BANANA2_1K",
+                List.of(saved("Logo", "Show the logo in white"), saved("Product", "Keep the label readable")));
+
+        service.submit(order);
+        assertEquals("a poster\nImage 1: Show the logo in white\nImage 2: Keep the label readable",
+                sent().get(0).getPrompt());
+    }
+
+    @Test
+    void refusesAPromptPushedOverTheLimitByAnInstruction() {
+        GenerationOrder order = withSaved("a".repeat(1990), "FLUX2_PRO",
+                List.of(saved("Logo", "Show the logo in white")));
+
+        assertFalse(service.preview(order).fits());
+        GenerationService.GenerationException tooLong = assertThrows(GenerationService.GenerationException.class,
+                () -> service.submit(order));
+        assertEquals(GenerationService.Failure.PROMPT_TOO_LONG, tooLong.getFailure());
+        assertEquals(1990 + "\nImage 1: Show the logo in white".length(), tooLong.getPromptLength());
+        verify(requests, never()).submitImageGeneration(any(), any(), any());
     }
 
     @Test

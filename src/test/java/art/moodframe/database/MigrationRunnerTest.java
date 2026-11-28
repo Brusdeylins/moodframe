@@ -29,6 +29,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -197,8 +198,33 @@ class MigrationRunnerTest {
                  Statement stmt = connection.createStatement();
                  ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM schema_migrations")) {
                 assertTrue(rs.next());
-                assertEquals(32 - 1, rs.getInt(1), "V001 to V032 without V012, each once");
+                assertEquals(33 - 1, rs.getInt(1), "V001 to V033 without V012, each once");
             }
+        }
+    }
+
+    @Test
+    void aLibraryOf215GetsTheInstructionOfItsSavedImagesWithoutOne() throws Exception {
+        Path path = tempDir.resolve("before-v033.db");
+        DatabaseManager database = new DatabaseManager(path);
+        database.initialize();
+
+        /*  A library of 2.1.5: the saved images without the column of V033, one image saved  */
+        try (Connection connection = database.getConnection(); Statement stmt = connection.createStatement()) {
+            stmt.executeUpdate("ALTER TABLE saved_images DROP COLUMN instruction");
+            stmt.executeUpdate("DELETE FROM schema_migrations WHERE version = '033'");
+            stmt.executeUpdate("INSERT INTO saved_images (id, name, file, width, height, sha256, description, "
+                    + "created_at) VALUES ('logo', 'Logo', 'a.png', 8, 8, 'a', 'the logo', CURRENT_TIMESTAMP)");
+        }
+
+        new DatabaseManager(path).initialize();
+
+        try (Connection connection = database.getConnection(); Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT description, instruction FROM saved_images WHERE id = 'logo'")) {
+            assertTrue(rs.next());
+            assertEquals("the logo", rs.getString(1));
+            assertNull(rs.getString(2));
+            assertTrue(versions(connection).contains("033"));
         }
     }
 

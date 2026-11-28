@@ -57,15 +57,17 @@ final class SavedImageStore implements SavedImageManageDialog.Library {
     }
 
     @Override
-    public CompletableFuture<SavedImageService.Saved> save(Path file, String name, String description) {
-        return call(() -> service.save(file, name, description));
+    public CompletableFuture<SavedImageService.Saved> save(Path file, String name, String description,
+            String instruction) {
+        return call(() -> service.save(file, name, description, instruction));
     }
 
     @Override
-    public CompletableFuture<Boolean> edit(SavedImage image, String name, String description) {
+    public CompletableFuture<Boolean> edit(SavedImage image, String name, String description, String instruction) {
         String id = image.id();
         boolean renamed = !name.equals(image.name());
-        return call(() -> (!renamed || service.rename(id, name)) && service.describe(id, description));
+        return call(() -> (!renamed || service.rename(id, name)) && service.describe(id, description)
+                && service.instruct(id, instruction));
     }
 
     @Override

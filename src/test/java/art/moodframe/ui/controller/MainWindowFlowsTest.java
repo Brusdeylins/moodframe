@@ -1393,14 +1393,14 @@ class MainWindowFlowsTest {
     void theBrainstormAdoptsOnlyTheTickedValuesOfItsDraft() throws Exception {
         Path png = Files.createTempFile("saved", ".png");
         Files.write(png, Base64.getDecoder().decode(testImage));
-        SavedImage logo = savedImages.save(png, "ACME Logo", "the company logo").image();
+        SavedImage logo = savedImages.save(png, "ACME Logo", "the company logo", null).image();
         Files.write(png, new byte[0]);
         Path other = Files.createTempFile("saved", ".png");
         java.awt.image.BufferedImage blue = new java.awt.image.BufferedImage(4, 4,
                 java.awt.image.BufferedImage.TYPE_INT_RGB);
         blue.setRGB(0, 0, 0x0000FF);
         javax.imageio.ImageIO.write(blue, "png", other.toFile());
-        SavedImage wordMark = savedImages.save(other, "Word Mark", "the name in letters").image();
+        SavedImage wordMark = savedImages.save(other, "Word Mark", "the name in letters", null).image();
         Frame socialPost = frames.getAll().stream().filter((frame) -> "Social Post".equals(frame.getName()))
                 .findFirst().orElseThrow();
         String goldenHour = "std:light:golden-hour";

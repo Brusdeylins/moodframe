@@ -32,8 +32,9 @@ import java.util.function.Consumer;
 
 /**
  * The choice "Saved" over the attached images: a button that opens the saved images of the library as a list with a
- * search, picture, name, size and format, the favorites first. A click on an image attaches it, or removes it again if
- * it is attached already (marked by a check mark); an empty list tells how images are saved.
+ * search, picture, name, size and format, the favorites first; the tooltip of an image shows its description and its
+ * instruction for the prompt. A click on an image attaches it, or removes it again if it is attached already (marked by
+ * a check mark); an empty list tells how images are saved.
  *
  * @since 2.1.4
  */
@@ -178,12 +179,42 @@ public class SavedImageChoice extends Button {
         onChoose.accept(image);
     }
 
-    /*  the images whose name or description holds the search; without images the hint how to save one  */
+    /**
+     * Tells whether the name, the description or the instruction of a saved image holds a search.
+     *
+     * @param image  the image
+     * @param search the search in lowercase, empty for all
+     * @return true if the image matches
+     */
+    public static boolean matches(SavedImage image, String search) {
+        return search.isEmpty() || image.name().toLowerCase(Locale.ROOT).contains(search)
+                || image.description() != null && image.description().toLowerCase(Locale.ROOT).contains(search)
+                || image.instruction() != null && image.instruction().toLowerCase(Locale.ROOT).contains(search);
+    }
+
+    /**
+     * Makes the tooltip of a saved image: its description, then its instruction for the prompt.
+     *
+     * @param image the image
+     * @return the tooltip, null if the image has neither
+     */
+    public static Tooltip tooltip(SavedImage image) {
+        String instruction = image.instruction() != null
+                ? I18nManager.getText("saved.images.tooltip.instruction", image.instruction()) : null;
+        String text = image.description() != null && instruction != null ? image.description() + "\n\n" + instruction
+                : image.description() != null ? image.description() : instruction;
+        if (text == null)
+            return null;
+        Tooltip tooltip = new Tooltip(text);
+        tooltip.setWrapText(true);
+        tooltip.setMaxWidth(360);
+        return tooltip;
+    }
+
+    /*  the images whose name, description or instruction holds the search; without images the hint how to save one  */
     private void filter() {
         String search = searchField.getText() != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
-        list.getItems().setAll(images.stream().filter((SavedImage image) -> search.isEmpty()
-                || image.name().toLowerCase(Locale.ROOT).contains(search) || image.description() != null
-                && image.description().toLowerCase(Locale.ROOT).contains(search)).toList());
+        list.getItems().setAll(images.stream().filter((SavedImage image) -> matches(image, search)).toList());
         list.setPrefHeight(Math.max(1, Math.min(VISIBLE_ROWS, list.getItems().size())) * ROW_HEIGHT + 2);
         boolean none = images.isEmpty();
         emptyLabel.setText(I18nManager.getText(none ? "saved.images.empty" : "saved.images.none.found"));
@@ -250,7 +281,7 @@ public class SavedImageChoice extends Button {
             boolean isAttached = attached.contains(image.id());
             info.setText(image.describe() + (isAttached ? " · " + I18nManager.getText("saved.images.attached") : ""));
             check.setVisible(isAttached);
-            setTooltip(image.description() != null ? new Tooltip(image.description()) : null);
+            setTooltip(tooltip(image));
             setGraphic(content);
         }
     }

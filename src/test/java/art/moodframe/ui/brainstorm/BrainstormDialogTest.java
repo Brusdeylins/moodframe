@@ -379,10 +379,10 @@ class BrainstormDialogTest {
     @Test
     void ticksTheProposedSavedImagesOnlyAsFarAsTheTargetModelTakesThem() throws Exception {
         List<art.moodframe.model.SavedImage> images = List.of(
-                new art.moodframe.model.SavedImage("img-1", "Logo", "logo.png", 200, 100, "a", "the logo", false,
+                new art.moodframe.model.SavedImage("img-1", "Logo", "logo.png", 200, 100, "a", "the logo", null, false,
                         LocalDateTime.now(), null),
                 new art.moodframe.model.SavedImage("img-2", "Product", "product.png", 200, 100, "b", "the product",
-                        false, LocalDateTime.now(), null));
+                        null, false, LocalDateTime.now(), null));
         List<GenerationModel> models = List.of(GenerationModel.FLUX2_PRO, GenerationModel.OMNI_720P);
         BrainstormContext context = new BrainstormContext(List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), models, "Target model: x", models.stream().map(ModelLabels::displayName).toList(),

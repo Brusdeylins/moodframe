@@ -3,6 +3,7 @@ package art.moodframe.ui.dialog;
 import art.moodframe.model.SavedImage;
 import art.moodframe.service.trash.TrashGroup;
 import art.moodframe.ui.component.DialogButtons;
+import art.moodframe.ui.component.SavedImageChoice;
 import art.moodframe.ui.support.DiskWorker;
 import art.moodframe.ui.support.SystemOpen;
 import art.moodframe.util.I18nManager;
@@ -58,9 +59,9 @@ import java.util.function.Consumer;
 /**
  * Window "Saved Images", built like the windows of the moods and frames: the saved images as tiles with a search,
  * added like an attachment (file chooser, drag and drop, clipboard) and named in the dialog that saves them. Each
- * image goes into the attachments (also by a double click), is renamed and described, marked as favorite, shown in
- * the Finder or moved into the central trash, where it can be restored. Every change is stored off the JavaFX thread;
- * the window waits meanwhile.
+ * image goes into the attachments (also by a double click), is renamed, described and given an instruction for the
+ * prompt, marked as favorite, shown in the Finder or moved into the central trash, where it can be restored. Every
+ * change is stored off the JavaFX thread; the window waits meanwhile.
  *
  * @since 2.1.4
  */
@@ -229,15 +230,10 @@ public class SavedImageManageDialog extends Stage {
         String search = searchField.getText() != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
         tiles.getChildren().clear();
         for (SavedImage image : images)
-            if (search.isEmpty() || matches(image, search))
+            if (SavedImageChoice.matches(image, search))
                 tiles.getChildren().add(tile(image));
         tiles.getChildren().add(addTile());
         showSelection();
-    }
-
-    private static boolean matches(SavedImage image, String search) {
-        return image.name().toLowerCase(Locale.ROOT).contains(search) || image.description() != null
-                && image.description().toLowerCase(Locale.ROOT).contains(search);
     }
 
     /*  a tile: the picture, the name, size and format, a star for a favorite; the chosen one framed  */
@@ -265,8 +261,9 @@ public class SavedImageManageDialog extends Stage {
         tile.setStyle("-fx-background-color: -color-bg-subtle; -fx-background-radius: 6px; -fx-border-radius: 6px; "
                 + "-fx-border-width: 2px; -fx-border-color: " + (chosen ? "-color-accent-emphasis" : "transparent")
                 + ";");
-        if (image.description() != null)
-            Tooltip.install(tile, new Tooltip(image.description()));
+        Tooltip tooltip = SavedImageChoice.tooltip(image);
+        if (tooltip != null)
+            Tooltip.install(tile, tooltip);
 
         tile.setOnMouseClicked((event) -> {
             if (event.getButton() != MouseButton.PRIMARY)
@@ -401,17 +398,17 @@ public class SavedImageManageDialog extends Stage {
         });
     }
 
-    /*  changes the name and the description of a saved image in the dialog that saves them  */
+    /*  changes the name, the description and the instruction of a saved image in the dialog that saves them  */
     private void edit(SavedImage image) {
         if (image == null)
             return;
         String info = image.describe();
         SavedImageSaveDialog.Result result = new SavedImageSaveDialog(this, SavedImageSaveDialog.Mode.EDIT,
-                library.fileOf(image), info, image.name(), image.description(), library::exists)
+                library.fileOf(image), info, image.name(), image.description(), image.instruction(), library::exists)
                 .showAndWait().orElse(null);
         if (result == null)
             return;
-        change(library.edit(image, result.name(), result.description()), (stored, failure) -> {
+        change(library.edit(image, result.name(), result.description(), result.instruction()), (stored, failure) -> {
             if (!Boolean.TRUE.equals(stored))
                 showMessage(Alert.AlertType.ERROR, I18nManager.getText("error.saved.image.save"));
             refresh();

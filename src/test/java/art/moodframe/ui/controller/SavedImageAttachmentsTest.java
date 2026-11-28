@@ -8,13 +8,19 @@ import art.moodframe.service.library.LibraryEvents;
 import art.moodframe.service.library.SavedImageService;
 import art.moodframe.service.library.TestLibraryServices;
 import art.moodframe.ui.component.SavedImageChoice;
+import art.moodframe.ui.dialog.SavedImageManageDialog;
 import art.moodframe.ui.support.StatusSink;
+import art.moodframe.util.I18nManager;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
@@ -39,6 +45,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,9 +53,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The saved images at the attached images, off-screen: the bookmark of an attached image saves it in the dialog, the
- * choice "Saved" attaches a saved image into the next free square within the limit of the model, marks it and removes
- * it again, and "Reuse" attaches the saved images of an entry again although the file first attached is gone.
+ * The saved images at the attached images, off-screen: the bookmark of an attached image saves it in the dialog with
+ * its instruction for the prompt, the choice "Saved" attaches a saved image into the next free square within the limit
+ * of the model, marks it and removes it again, and "Reuse" attaches the saved images of an entry again although the
+ * file first attached is gone; the window of the saved images edits the instruction and shows it in its tooltips.
  */
 class SavedImageAttachmentsTest {
 
@@ -104,7 +112,10 @@ class SavedImageAttachmentsTest {
         File logo = image("acme-logo.png", Color.RED);
         onFx(() -> attachments.attach(logo));
         waitFor(() -> onFxQuietly(() -> attachments.panel().getAttachmentCount() == 1));
-        Thread answer = answerSaveDialog("ACME Logo");
+        Thread answer = answerDialog((DialogPane dialog) -> {
+            ((TextField) dialog.lookup(".text-field")).setText("ACME Logo");
+            instructionArea(dialog).setText("Show the lettering\nin white");
+        });
         onFx(() -> {
             bookmark(attachments).fire();
             return null;
@@ -113,13 +124,17 @@ class SavedImageAttachmentsTest {
         waitFor(() -> onFxQuietly(() -> !attachments.savedImageIds().isEmpty()));
         SavedImage acme = savedImages.find("ACME Logo");
         assertNotNull(acme, "the dialog saved the image");
+        assertEquals("Show the lettering\nin white", acme.instruction(), "the dialog saved the instruction");
+        assertEquals(I18nManager.getText("saved.images.tooltip.instruction", acme.instruction()),
+                onFx(() -> SavedImageChoice.tooltip(acme).getText()), "the tooltip of the choice shows it");
         assertEquals(List.of(acme.id()), onFx(attachments::savedImageIds));
         Label chip = onFx(() -> (Label) attachments.panel().lookup(".saved-image-chip"));
         assertTrue(onFx(chip::isVisible));
         assertEquals("ACME Logo", onFx(chip::getText));
 
         /*  "Saved" attaches another one into the next free square, checks the attached ones and removes them again  */
-        SavedImage word = savedImages.save(image("word-mark.png", Color.BLUE).toPath(), "Word Mark", null).image();
+        SavedImage word = savedImages.save(image("word-mark.png", Color.BLUE).toPath(), "Word Mark", null, null)
+                .image();
         SavedImageChoice choice = onFx(attachments::savedImageChoice);
         onFx(() -> {
             choice.load();
@@ -162,10 +177,117 @@ class SavedImageAttachmentsTest {
         assertEquals(1, missing, "an image no longer in use is counted");
         waitFor(() -> onFxQuietly(() -> attachments.savedImageIds().size() == 2));
         assertEquals(List.of(acme.id(), word.id()), onFx(attachments::savedImageIds));
+
+        /*  Sent, each saved image stands at the position of its image, with its instruction  */
+        waitFor(() -> onFxQuietly(() -> attachments.sent().base64().size() == 2));
+        GenerationAttachments.Sent sent = onFx(attachments::sent);
+        assertEquals(List.of(acme.id(), word.id()), sent.saved().stream().map(SavedImage::id).toList());
+        assertEquals("Show the lettering\nin white", sent.saved().get(0).instruction());
         onFx(() -> {
             attachments.dispose();
             return null;
         });
+    }
+
+    @Test
+    void theWindowOfTheSavedImagesEditsTheInstructionAndShowsIt() throws Exception {
+        SavedImage bottle = savedImages.save(image("bottle.png", Color.GREEN).toPath(), "Bottle", "a green bottle",
+                "Keep the label").image();
+        SavedImageManageDialog window = onFx(() -> new SavedImageManageDialog(null,
+                new SavedImageStore(savedImages, Runnable::run), (SavedImage image) -> { }, null));
+
+        /*  The tooltip of its tile shows the description, then the instruction; the search finds the instruction  */
+        assertEquals("a green bottle\n\n" + I18nManager.getText("saved.images.tooltip.instruction", "Keep the label"),
+                onFx(() -> tooltip(tile(window, "Bottle")).getText()));
+        assertEquals(List.of("Bottle"), onFx(() -> {
+            search(window, "the label");
+            return tiles(window);
+        }));
+        onFx(() -> {
+            search(window, "");
+            return null;
+        });
+
+        /*  The edit shows the instruction and stores the changed one  */
+        List<String> shown = new CopyOnWriteArrayList<>();
+        Thread answer = answerDialog((DialogPane dialog) -> {
+            TextArea area = instructionArea(dialog);
+            shown.add(area.getText() + "|" + area.isVisible());
+            area.setText("Keep the label readable");
+        });
+        Method edit = SavedImageManageDialog.class.getDeclaredMethod("edit", SavedImage.class);
+        edit.setAccessible(true);
+        onFx(() -> edit.invoke(window, bottle));
+        answer.join(15_000);
+        assertEquals(List.of("Keep the label|true"), shown);
+        waitFor(() -> "Keep the label readable".equals(savedImages.find(bottle.id()).instruction()));
+        assertEquals("a green bottle", savedImages.find(bottle.id()).description());
+
+        /*  Its file added again only renames it: no instruction field, the instruction stays  */
+        shown.clear();
+        answer = answerDialog((DialogPane dialog) -> {
+            shown.add(String.valueOf(instructionArea(dialog).isVisible()));
+            ((TextField) dialog.lookup(".text-field")).setText("Green Bottle");
+        });
+        Method add = SavedImageManageDialog.class.getDeclaredMethod("add", Path.class);
+        add.setAccessible(true);
+        onFx(() -> add.invoke(window, tempDir.resolve("bottle.png")));
+        answer.join(15_000);
+        assertEquals(List.of("false"), shown);
+        waitFor(() -> "Green Bottle".equals(savedImages.find(bottle.id()).name()));
+        assertEquals("Keep the label readable", savedImages.find(bottle.id()).instruction());
+        onFx(() -> {
+            window.close();
+            return null;
+        });
+
+        /*  gone again, as the other test lists all saved images  */
+        assertTrue(savedImages.moveToTrash(bottle.id()));
+        assertTrue(savedImages.deletePermanently(bottle.id()));
+    }
+
+    /*  the tile of a saved image in the window, by its name  */
+    private static VBox tile(SavedImageManageDialog window, String name) throws Exception {
+        for (VBox tile : imageTiles(window))
+            if (name.equals(((Label) tile.getChildren().get(1)).getText()))
+                return tile;
+        throw new AssertionError("no tile " + name);
+    }
+
+    /*  the names of the tiles the window shows  */
+    private static List<String> tiles(SavedImageManageDialog window) throws Exception {
+        return imageTiles(window).stream().map((VBox tile) -> ((Label) tile.getChildren().get(1)).getText()).toList();
+    }
+
+    /*  the tiles of the images: a picture, then the name; without the tile that adds one  */
+    private static List<VBox> imageTiles(SavedImageManageDialog window) throws Exception {
+        return tilePane(window).getChildren().stream().filter((Node node) -> node instanceof VBox tile
+                && tile.getChildren().get(0) instanceof StackPane).map((Node node) -> (VBox) node).toList();
+    }
+
+    private static FlowPane tilePane(SavedImageManageDialog window) throws Exception {
+        Field tiles = SavedImageManageDialog.class.getDeclaredField("tiles");
+        tiles.setAccessible(true);
+        return (FlowPane) tiles.get(window);
+    }
+
+    private static void search(SavedImageManageDialog window, String text) throws Exception {
+        Field search = SavedImageManageDialog.class.getDeclaredField("searchField");
+        search.setAccessible(true);
+        ((TextField) search.get(window)).setText(text);
+    }
+
+    private static Tooltip tooltip(Node node) {
+        return (Tooltip) node.getProperties().get("javafx.scene.control.Tooltip");
+    }
+
+    /*  the field of the instruction for the prompt in the dialog that saves an image  */
+    private static TextArea instructionArea(DialogPane dialog) {
+        for (Node node : dialog.lookupAll(".text-area"))
+            if (node instanceof TextArea area && I18nManager.getText("saved.image.dialog.instruction.placeholder")
+                    .equals(area.getPromptText()))
+                return area;
+        throw new AssertionError("no instruction field");
     }
 
     /*  the bookmark of the first square that holds an image not saved yet  */
@@ -177,8 +299,8 @@ class SavedImageAttachmentsTest {
         throw new AssertionError("no bookmark");
     }
 
-    /*  answers the dialog that saves an image once it is up: types the name and saves  */
-    private static Thread answerSaveDialog(String name) {
+    /*  answers the dialog that saves an image once it is up: fills it in and saves  */
+    private static Thread answerDialog(Consumer<DialogPane> fill) {
         Thread answer = new Thread(() -> {
             long until = System.currentTimeMillis() + 10_000;
             while (System.currentTimeMillis() < until) {
@@ -187,7 +309,7 @@ class SavedImageAttachmentsTest {
                         Node pane = window.isShowing() && window.getScene() != null
                                 ? window.getScene().getRoot().lookup(".dialog-pane") : null;
                         if (pane instanceof DialogPane dialog) {
-                            ((TextField) dialog.lookup(".text-field")).setText(name);
+                            fill.accept(dialog);
                             ((Button) dialog.lookupButton(dialog.getButtonTypes().get(0))).fire();
                             return true;
                         }

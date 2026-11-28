@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -125,7 +126,9 @@ class GenerateTools {
                 + "paths of image files, at most get_capabilities.maxReferenceImages of the model", MAX_REFERENCES));
         order.set("savedImages", McpTools.strings("Saved images attached after the reference images, by name or ID "
                 + "(see list_saved_images), e.g. a logo; they count against maxReferenceImages and the entry keeps "
-                + "them", MAX_REFERENCES));
+                + "them. MoodFrame adds the instruction of each saved image to the prompt by itself, as a line "
+                + "'Image <n>: <instruction>' with its position among the images sent; do not repeat it in the "
+                + "prompt", MAX_REFERENCES));
         ObjectNode params = McpTools.JSON.createObjectNode().put("type", "object")
                 .put("description", "The parameters of the model as get_capabilities lists them for it; a missing "
                         + "one takes the default of MoodFrame")
@@ -317,10 +320,15 @@ class GenerateTools {
 
         int count = model.isVideoModel() ? 1 : McpTools.number(arguments, "count", 1, MAX_COUNT, 1);
         List<SavedImage> saved = savedImages(arguments.get("savedImages"));
+        List<String> references = references(arguments.get("referenceImages"), saved, model, encode);
+
+        /*  The saved image at each position: the reference images come first, the saved images after them  */
+        List<SavedImage> sent = new ArrayList<>(Collections.nCopies(references.size() - saved.size(),
+                (SavedImage) null));
+        sent.addAll(saved);
         return new GenerationOrder(chat, prompt, moods.selection(combination), mood, moodChanged,
                 new GenerationOrder.Target(frame, frameChanged, aspectRatio, resolution), modelId, count,
-                parameters(arguments.get("params"), model), null, references(arguments.get("referenceImages"), saved,
-                model, encode), ChatEntry.Source.MCP, saved.stream().map(SavedImage::id).toList());
+                parameters(arguments.get("params"), model), null, references, ChatEntry.Source.MCP, sent);
     }
 
     /*  the saved images by their names or IDs, in their order  */

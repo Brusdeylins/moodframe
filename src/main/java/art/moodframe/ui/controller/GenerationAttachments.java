@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,15 @@ final class GenerationAttachments {
          * @param image the image
          */
         void moodFromImage(File image);
+    }
+
+    /**
+     * The attached images that are ready to be sent, in their order, read in one pass so the positions match.
+     *
+     * @param base64 their Base64 data
+     * @param saved  the saved image at each position, null for an image that is not saved
+     */
+    record Sent(List<String> base64, List<SavedImage> saved) {
     }
 
     /*  the node of {@code GenerationPanel.fxml} that holds the panel of the image squares  */
@@ -182,14 +192,22 @@ final class GenerationAttachments {
             multiImagePanel.dispose();
     }
 
-    /** The Base64 data of the attached images that are ready to be sent, in their order. */
-    List<String> base64() {
+    /** The attached images that are ready to be sent, with the saved image each is as the library has it now. */
+    Sent sent() {
+        List<String> base64 = new ArrayList<>();
+        List<SavedImage> saved = new ArrayList<>();
         if (multiImagePanel == null || multiImagePanel.getAttachedImages() == null)
-            return List.of();
-        return multiImagePanel.getAttachedImages().stream()
-                .filter((img) -> img != null && img.isReadyForTransmission())
-                .map(AttachedImage::getBase64Data)
-                .toList();
+            return new Sent(base64, saved);
+        Map<String, SavedImage> library = new HashMap<>();
+        if (savedImageStore != null)
+            for (SavedImage image : savedImageStore.list())
+                library.put(image.id(), image);
+        for (AttachedImage image : multiImagePanel.getAttachedImages())
+            if (image != null && image.isReadyForTransmission()) {
+                base64.add(image.getBase64Data());
+                saved.add(image.getSavedImageId() != null ? library.get(image.getSavedImageId()) : null);
+            }
+        return new Sent(base64, saved);
     }
 
     /**

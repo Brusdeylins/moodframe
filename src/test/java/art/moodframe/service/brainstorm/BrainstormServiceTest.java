@@ -200,7 +200,7 @@ class BrainstormServiceTest {
         art.moodframe.model.Frame banner = new art.moodframe.model.Frame("own-banner", "Shop Banner");
         banner.setAspectRatio("21:9");
         art.moodframe.model.SavedImage logo = new art.moodframe.model.SavedImage("img-1", "ACME Logo", "a.png", 8, 8,
-                "sha", "the logo", false, LocalDateTime.now(), null);
+                "sha", "the logo", null, false, LocalDateTime.now(), null);
         BrainstormContext library = new BrainstormContext(List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(new Mood("std:mood:wild-north", "Wild North")), List.of(), "state", List.of(),
                 java.util.Set.of(), List.of(banner), List.of(logo));

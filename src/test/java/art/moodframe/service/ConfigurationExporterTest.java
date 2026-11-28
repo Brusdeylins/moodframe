@@ -134,11 +134,11 @@ class ConfigurationExporterTest {
     void exportsAndImportsTheSavedImagesIntoAnotherLibrary() throws Exception {
         SavedImageService source = TestLibraryServices.savedImages(tempDir.resolve("source-images"),
                 new LibraryEvents());
-        SavedImage logo = source.save(image("backup-logo.png", Color.RED), "Backup Logo", "red logo, lower right")
-                .image();
+        SavedImage logo = source.save(image("backup-logo.png", Color.RED), "Backup Logo", "red logo, lower right",
+                "Show the lettering in white").image();
         assertTrue(source.setFavorite(logo.id(), true));
-        SavedImage word = source.save(image("backup-word.png", Color.BLUE), "Backup Word Mark", null).image();
-        SavedImage old = source.save(image("backup-old.png", Color.GRAY), "Backup Old Logo", null).image();
+        SavedImage word = source.save(image("backup-word.png", Color.BLUE), "Backup Word Mark", null, null).image();
+        SavedImage old = source.save(image("backup-old.png", Color.GRAY), "Backup Old Logo", null, null).image();
         assertTrue(source.moveToTrash(old.id()));
 
         File file = tempDir.resolve("saved-images-backup.json").toFile();
@@ -146,7 +146,8 @@ class ConfigurationExporterTest {
                 Set.of(ConfigurationExporter.ConfigCategory.SAVED_IMAGES));
         assertFalse(Files.readString(file.toPath()).contains("Backup Old Logo"), "the trash stays out");
 
-        /*  An empty library on another machine gets them with name, description, favorite and the same file  */
+        /*  An empty library on another machine gets them with name, description, instruction, favorite and the same
+            file  */
         DatabaseManager database = new DatabaseManager(tempDir.resolve("other-db").resolve("other.db"));
         database.initialize();
         SavedImageService target = new SavedImageService(new SavedImageRepository(database),
@@ -158,8 +159,10 @@ class ConfigurationExporterTest {
         List<SavedImage> imported = target.getAll();
         assertEquals(List.of("Backup Logo", "Backup Word Mark"), imported.stream().map(SavedImage::name).toList());
         assertEquals("red logo, lower right", imported.get(0).description());
+        assertEquals("Show the lettering in white", imported.get(0).instruction());
         assertTrue(imported.get(0).favorite());
         assertNull(imported.get(1).description());
+        assertNull(imported.get(1).instruction());
         assertFalse(imported.get(1).favorite());
         assertEquals(logo.sha256(), imported.get(0).sha256());
         assertEquals(word.sha256(), imported.get(1).sha256());
@@ -174,7 +177,7 @@ class ConfigurationExporterTest {
         String wordId = imported.get(1).id();
         assertTrue(target.moveToTrash(wordId));
         assertTrue(target.deletePermanently(wordId));
-        assertNotNull(target.save(image("other-word.png", Color.GREEN), "Backup Word Mark", null).image());
+        assertNotNull(target.save(image("other-word.png", Color.GREEN), "Backup Word Mark", null, null).image());
         result = importer.importConfiguration(file, ConfigMocks.config());
         assertEquals("1 saved images imported", result.getChanges().get("Saved Images"));
         assertEquals(word.sha256(), target.find("Backup Word Mark (1)").sha256());

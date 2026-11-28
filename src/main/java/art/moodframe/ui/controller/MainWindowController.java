@@ -668,6 +668,7 @@ public class MainWindowController implements I18nChangeListener {
         String modelId = Objects.requireNonNullElse(generationPanelController.selectedModelId(),
                 GenerationModel.getDefault().name());
         MoodFramePanelController.Selection selection = moodFramePanelController.selection();
+        GenerationAttachments.Sent images = generationPanelController.attachedImagesToSend();
         GenerationService.Submission submission;
         try {
             submission = generationService.submit(new GenerationOrder(librarySidebarController.currentChat(),
@@ -676,8 +677,8 @@ public class MainWindowController implements I18nChangeListener {
                     new GenerationOrder.Target(selection.frame(), selection.frameChanged(), selection.aspectRatio(),
                             selection.resolution()),
                     modelId, generationPanelController.imageCount(), generationPanelController.parameters(),
-                    generationPanelController.attachedImage(), generationPanelController.attachedImagesBase64(),
-                    ChatEntry.Source.UI, generationPanelController.savedImageIds()));
+                    generationPanelController.attachedImage(), images.base64(), ChatEntry.Source.UI,
+                    images.saved()));
         } catch (GenerationService.GenerationException e) {
             switch (e.getFailure()) {
                 case PROMPT_TOO_LONG -> statusBarController.error(I18nManager.getText("status.error.prompt.too.long",

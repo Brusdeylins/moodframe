@@ -521,8 +521,8 @@ class McpEditToolsTest {
     void listsTheSavedImagesAndGeneratesWithOneByItsName() throws Exception {
         File logo = tempDir.resolve("acme-logo.png").toFile();
         ImageIO.write(new BufferedImage(48, 24, BufferedImage.TYPE_INT_ARGB), "png", logo);
-        SavedImage saved = savedImages.save(logo.toPath(), "ACME Logo", "white logo, small in the lower right")
-                .image();
+        SavedImage saved = savedImages.save(logo.toPath(), "ACME Logo", "white logo, small in the lower right",
+                "Show the lettering in white").image();
 
         JsonNode listed = call("list_saved_images", "{}").path("savedImages");
         JsonNode first = StreamSupport.stream(listed.spliterator(), false)
@@ -532,20 +532,33 @@ class McpEditToolsTest {
         assertEquals(24, first.path("height").asInt());
         assertEquals("PNG", first.path("format").asText());
         assertEquals("white logo, small in the lower right", first.path("description").asText());
+        assertEquals("Show the lettering in white", first.path("instruction").asText());
         assertTrue(Files.isRegularFile(Path.of(first.path("path").asText())));
 
-        /*  The saved image goes to the provider as reference and the entry keeps it  */
+        /*  The saved image goes to the provider as reference with its instruction, and the entry keeps it  */
         String chatId = call("create_chat", "{\"name\":\"Logos\"}").path("id").asText();
         JsonNode generated = call("generate", "{\"chatId\":\"" + chatId + "\",\"prompt\":\"a poster with the logo\","
                 + "\"model\":\"" + MODEL + "\",\"savedImages\":[\"ACME Logo\"],\"wait\":10}");
         assertEquals("COMPLETED", generated.path("status").asText());
         assertEquals(1, provider.sent.get(provider.sent.size() - 1).getInputImageCount());
+        assertEquals("a poster with the logo\nImage 1: Show the lettering in white",
+                provider.sent.get(provider.sent.size() - 1).getPrompt());
         assertEquals(List.of(saved.id()), chats.findEntry(generated.path("entryId").asText()).getSavedImageIds());
+
+        /*  After a reference image, the saved image is image 2; the preview shows the same prompt  */
+        String reference = JSON.writeValueAsString(logo.getPath());
+        String order = "\"prompt\":\"a poster\",\"model\":\"" + MODEL + "\",\"referenceImages\":[" + reference
+                + "],\"savedImages\":[\"ACME Logo\"]";
+        assertEquals("a poster\nImage 2: Show the lettering in white",
+                call("preview_generation", "{" + order + "}").path("prompt").asText());
+        generated = call("generate", "{\"chatId\":\"" + chatId + "\"," + order + ",\"wait\":10}");
+        assertEquals("COMPLETED", generated.path("status").asText());
+        assertEquals("a poster\nImage 2: Show the lettering in white",
+                provider.sent.get(provider.sent.size() - 1).getPrompt());
 
         /*  An unknown name and more images than the model takes are refused  */
         assertTrue(error("generate", "{\"chatId\":\"" + chatId + "\",\"prompt\":\"x\",\"model\":\"" + MODEL
                 + "\",\"savedImages\":[\"No Logo\"]}").contains("list_saved_images"));
-        String reference = JSON.writeValueAsString(logo.getPath());
         assertTrue(error("preview_generation", "{\"prompt\":\"x\",\"model\":\"" + MODEL + "\",\"referenceImages\":["
                 + String.join(",", Collections.nCopies(8, reference)) + "],\"savedImages\":[\"ACME Logo\"]}")
                 .contains("at most 8"));

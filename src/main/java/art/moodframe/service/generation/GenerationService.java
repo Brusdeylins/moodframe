@@ -11,6 +11,7 @@ import art.moodframe.model.GenerationModel;
 import art.moodframe.model.ImageDimensions;
 import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.model.ModelFamilies;
+import art.moodframe.model.SavedImage;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.chat.ModelLock;
 import art.moodframe.service.library.MoodService;
@@ -28,10 +29,10 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
- * Carries out a generation order without any user interface: composes and checks the prompt, checks the key of the
- * provider, maps the target to the format and resolution of the model, estimates the cost, stores the chat entry
- * and submits the request. The main window and later callers share it; models are named by their fixed id (see
- * {@link GenerationModel#idOf(String)}).
+ * Carries out a generation order without any user interface: composes and checks the prompt (with the instructions of
+ * the saved images sent), checks the key of the provider, maps the target to the format and resolution of the model,
+ * estimates the cost, stores the chat entry and submits the request. The main window and later callers share it;
+ * models are named by their fixed id (see {@link GenerationModel#idOf(String)}).
  *
  * <p>{@link #submit(GenerationOrder)} adds the entry to its chat through the {@link ChatLibrary}, so it shows in the
  * main window, whoever placed the order. It may be called on the JavaFX thread: it checks the order in memory and
@@ -55,7 +56,7 @@ public class GenerationService {
     public enum Failure {
         /** The prompt of the user is empty. */
         EMPTY_PROMPT,
-        /** The prompt with the building blocks exceeds the limit of the model. */
+        /** The prompt with the building blocks and the instructions of the saved images exceeds the model limit. */
         PROMPT_TOO_LONG,
         /** The order names no chat. */
         NO_CHAT,
@@ -240,8 +241,9 @@ public class GenerationService {
     public Preview preview(GenerationOrder order) {
         String item = ModelLabels.itemOf(order.modelId());
         int maxLength = promptLimit(order.modelId());
-        String prompt = new PromptComposer(maxLength).compose(order.prompt(),
+        String composed = new PromptComposer(maxLength).compose(order.prompt(),
                 order.blocks() != null ? order.blocks() : NO_BLOCKS, order.hasReference());
+        String prompt = composed + instructions(composed, order, GenerationModel.fromId(order.modelId()));
 
         /*  The format as the hints of the main window name it: the closest aspect ratio and resolution of the model  */
         GenerationOrder.Target target = order.target();
@@ -252,6 +254,33 @@ public class GenerationService {
                 : ModelFamilies.resolutionOf(item);
         GenerationCost.Quote quote = quote(GenerationModel.fromId(order.modelId()), order);
         return new Preview(prompt, maxLength, aspectRatio, resolution, quote.perImage(), quote.total());
+    }
+
+    /**
+     * Makes the lines the composed prompt gets for the saved images sent with an instruction: one line each, after the
+     * prompt, naming the image only by its position among the images sent (a name would be drawn into the image),
+     * e.g. {@code Image 2: Show the logo in white}. A model that takes several images gets all reference images, one
+     * that takes one image only image 1, the attachment. The line breaks of an instruction are joined into spaces.
+     *
+     * @param prompt the composed prompt, empty for none
+     * @param order  the order with its saved images
+     * @param model  the model, null if unknown (then only image 1 counts)
+     * @return the lines, each starting with a line break; empty for none
+     */
+    private static String instructions(String prompt, GenerationOrder order, GenerationModel model) {
+        List<SavedImage> saved = order.savedImages();
+        if (prompt.isEmpty() || saved == null)
+            return "";
+        int sent = model != null && model.supportsMultiImage() ? saved.size()
+                : order.attachment() != null ? Math.min(1, saved.size()) : 0;
+        StringBuilder lines = new StringBuilder();
+        for (int position = 1; position <= sent; position++) {
+            SavedImage image = saved.get(position - 1);
+            if (image != null && image.instruction() != null && !image.instruction().isBlank())
+                lines.append("\nImage ").append(position).append(": ")
+                        .append(image.instruction().trim().replaceAll("\\s*\\R\\s*", " "));
+        }
+        return lines.toString();
     }
 
     /*  the estimated price of an order, as the preview and the first cost of its entry show it  */
@@ -318,11 +347,12 @@ public class GenerationService {
         if (userPrompt.isEmpty())
             throw new GenerationException(Failure.EMPTY_PROMPT, "The prompt is empty");
 
-        /*  The final prompt includes the building blocks  */
+        /*  The final prompt includes the building blocks and the instructions of the saved images sent  */
         int maxLength = promptLimit(order.modelId());
         PromptComposer composer = new PromptComposer(maxLength);
         PromptComposer.Selection blocks = order.blocks() != null ? order.blocks() : NO_BLOCKS;
-        String prompt = composer.compose(userPrompt, blocks, order.hasReference());
+        String composed = composer.compose(userPrompt, blocks, order.hasReference());
+        String prompt = composed + instructions(composed, order, GenerationModel.fromId(order.modelId()));
         if (!composer.fits(prompt))
             throw new GenerationException(Failure.PROMPT_TOO_LONG, "The prompt has " + prompt.length()
                     + " characters, the model takes " + maxLength, prompt.length(), maxLength);
@@ -368,7 +398,7 @@ public class GenerationService {
                 .mood(moodService != null ? moodService.snapshot(order.mood(), order.moodChanged(), blocks) : null)
                 .frame(EntryFrame.of(target.frame(), target.changed(), target.aspectRatio(), target.resolution()))
                 .source(order.source())
-                .savedImageIds(order.savedImages())
+                .savedImageIds(order.savedImageIds())
                 .safetyTolerance(parameters.safetyTolerance())
                 .seed(parameters.seed() != null ? parameters.seed() : 0)
                 .cost(totalCost)

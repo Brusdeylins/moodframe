@@ -9,6 +9,7 @@ import art.moodframe.util.I18nManager;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -25,14 +26,16 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Dialog "Save image permanently": a preview of the image, its name (required, unique among the saved images) and a
- * description of what it shows and when it fits. For a file saved already it tells so and only renames the saved
- * image; it also edits the name and the description of a saved image. Enter saves, Esc cancels.
+ * Dialog "Save image permanently": a preview of the image, its name (required, unique among the saved images), a
+ * description of what it shows and when it fits, and the instruction for the prompt, what the image model does with
+ * it. For a file saved already it tells so and only renames the saved image; it also edits the name, the description
+ * and the instruction of a saved image. Enter saves, Esc cancels.
  *
  * @since 2.1.4
  */
@@ -40,11 +43,11 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
 
     /** What the dialog does. */
     public enum Mode {
-        /** Saves a new image with name and description. */
+        /** Saves a new image with name, description and instruction. */
         NEW,
         /** The file is saved already: only its name can change. */
         SAVED,
-        /** Edits the name and the description of a saved image. */
+        /** Edits the name, the description and the instruction of a saved image. */
         EDIT
     }
 
@@ -53,8 +56,9 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
      *
      * @param name        the trimmed name
      * @param description the trimmed description, empty for none
+     * @param instruction the trimmed instruction for the prompt, empty for none
      */
-    public record Result(String name, String description) {
+    public record Result(String name, String description, String instruction) {
     }
 
     /**
@@ -91,19 +95,22 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
          * @param file        the image file
          * @param name        the name
          * @param description the description, empty for none
+         * @param instruction the instruction for the prompt, empty for none
          * @return completes with the outcome
          */
-        CompletableFuture<SavedImageService.Saved> save(Path file, String name, String description);
+        CompletableFuture<SavedImageService.Saved> save(Path file, String name, String description,
+                String instruction);
 
         /**
-         * Changes the name and the description of a saved image.
+         * Changes the name, the description and the instruction of a saved image.
          *
          * @param image       the saved image
          * @param name        the new name
          * @param description the new description, empty for none
-         * @return completes with true if both are stored
+         * @param instruction the new instruction for the prompt, empty for none
+         * @return completes with true if all are stored
          */
-        CompletableFuture<Boolean> edit(SavedImage image, String name, String description);
+        CompletableFuture<Boolean> edit(SavedImage image, String name, String description, String instruction);
     }
 
     private final Mode mode;
@@ -112,11 +119,14 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
     private final Predicate<String> taken;
     private final TextField nameField = new TextField();
     private final TextArea descriptionArea = new TextArea();
+    private final TextArea instructionArea = new TextArea();
     private final Label nameLabel = new Label();
     private final Label infoLabel = new Label();
     private final Label libraryLabel = new Label();
     private final Label validationLabel = new Label();
     private final Label descriptionLabel = new Label();
+    private final Label instructionLabel = new Label();
+    private final Label instructionHint = new Label();
     private final Label noticeLabel = new Label();
     private final ButtonType saveButtonType = new ButtonType("", ButtonBar.ButtonData.OK_DONE);
     private final ButtonType cancelButtonType = DialogButtons.cancel();
@@ -130,10 +140,11 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
      * @param info        its size, format and file size
      * @param name        the name it starts with: a suggestion, or the name of the saved image
      * @param description the description it starts with, null for none
+     * @param instruction the instruction for the prompt it starts with, null for none
      * @param taken       tells if a saved image in use has a name
      */
     public SavedImageSaveDialog(Window owner, Mode mode, Path file, String info, String name, String description,
-            Predicate<String> taken) {
+            String instruction, Predicate<String> taken) {
         this.mode = mode;
         this.ownName = mode == Mode.NEW ? null : name;
         this.info = info;
@@ -168,16 +179,23 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
         HBox top = new HBox(14.0, previewBox, nameBox);
         top.setAlignment(Pos.TOP_LEFT);
 
-        /*  The description only for a new image and in editing; an image saved already is only renamed  */
+        /*  Description and instruction only for a new image and in editing; an image saved already is only renamed  */
         descriptionLabel.getStyleClass().add("text-bold");
         descriptionArea.setText(description);
         descriptionArea.setPrefRowCount(3);
         descriptionArea.setWrapText(true);
+        instructionLabel.getStyleClass().add("text-bold");
+        instructionArea.setText(instruction);
+        instructionArea.setPrefRowCount(2);
+        instructionArea.setWrapText(true);
+        instructionHint.getStyleClass().addAll("text-small", "text-muted");
+        instructionHint.setWrapText(true);
         boolean describes = mode != Mode.SAVED;
-        descriptionLabel.setVisible(describes);
-        descriptionLabel.setManaged(describes);
-        descriptionArea.setVisible(describes);
-        descriptionArea.setManaged(describes);
+        for (Node node : List.of(descriptionLabel, descriptionArea, instructionLabel, instructionArea,
+                instructionHint)) {
+            node.setVisible(describes);
+            node.setManaged(describes);
+        }
 
         noticeLabel.setWrapText(true);
         noticeLabel.setMaxWidth(Double.MAX_VALUE);
@@ -187,7 +205,8 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
         noticeLabel.setVisible(mode == Mode.SAVED);
         noticeLabel.setManaged(mode == Mode.SAVED);
 
-        VBox content = new VBox(10.0, top, descriptionLabel, descriptionArea, noticeLabel);
+        VBox content = new VBox(10.0, top, descriptionLabel, descriptionArea, instructionLabel, instructionArea,
+                instructionHint, noticeLabel);
         content.setPadding(new Insets(16, 16, 8, 16));
         content.setPrefWidth(480);
         getDialogPane().setContent(content);
@@ -201,8 +220,12 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
         });
 
         setResultConverter((buttonType) -> buttonType == saveButtonType
-                ? new Result(nameField.getText().trim(), descriptionArea.getText() != null
-                        ? descriptionArea.getText().trim() : "") : null);
+                ? new Result(nameField.getText().trim(), trimmed(descriptionArea), trimmed(instructionArea)) : null);
+    }
+
+    /*  the text of an area trimmed, empty for none  */
+    private static String trimmed(TextArea area) {
+        return area.getText() != null ? area.getText().trim() : "";
     }
 
     /*  the name must not be empty and no other saved image may have it  */
@@ -225,6 +248,9 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
         libraryLabel.setText(I18nManager.getText("saved.image.dialog.library"));
         descriptionLabel.setText(I18nManager.getText("saved.image.dialog.description"));
         descriptionArea.setPromptText(I18nManager.getText("saved.image.dialog.description.placeholder"));
+        instructionLabel.setText(I18nManager.getText("saved.image.dialog.instruction"));
+        instructionArea.setPromptText(I18nManager.getText("saved.image.dialog.instruction.placeholder"));
+        instructionHint.setText(I18nManager.getText("saved.image.dialog.instruction.hint"));
         noticeLabel.setText(ownName != null ? I18nManager.getText("saved.image.dialog.exists", ownName) : "");
         ((Button) getDialogPane().lookupButton(saveButtonType)).setText(I18nManager.getText(mode == Mode.SAVED
                 ? "saved.image.dialog.rename" : "saved.image.dialog.save"));
@@ -239,7 +265,8 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
 
     /**
      * Saves an image file in the library: finds out off the JavaFX thread whether it is saved already, asks for its
-     * name and description, or for a file saved already offers to rename it, and stores what the user entered.
+     * name, description and instruction, or for a file saved already offers to rename it, keeping its description and
+     * instruction, and stores what the user entered.
      *
      * @param owner      the owner window of the dialog
      * @param store      the saved images
@@ -254,16 +281,17 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
             SavedImage same = inspection.same();
             Mode mode = same != null ? Mode.SAVED : Mode.NEW;
             Result result = new SavedImageSaveDialog(owner, mode, file, inspection.info(),
-                    same != null ? same.name() : suggestion, null, store::exists).showAndWait().orElse(null);
+                    same != null ? same.name() : suggestion, null, null, store::exists).showAndWait().orElse(null);
             if (result == null)
                 return CompletableFuture.completedFuture(same);
             if (same != null)
                 return result.name().equals(same.name()) ? CompletableFuture.completedFuture(same)
-                        : store.edit(same, result.name(), same.description() != null ? same.description() : "")
+                        : store.edit(same, result.name(), same.description() != null ? same.description() : "",
+                                same.instruction() != null ? same.instruction() : "")
                                 .thenApply((Boolean done) -> fail(done ? new SavedImage(same.id(), result.name(),
                                         same.file(), same.width(), same.height(), same.sha256(), same.description(),
-                                        same.favorite(), same.createdAt(), null) : null, onError));
-            return store.save(file, result.name(), result.description())
+                                        same.instruction(), same.favorite(), same.createdAt(), null) : null, onError));
+            return store.save(file, result.name(), result.description(), result.instruction())
                     .thenApply((SavedImageService.Saved saved) -> switch (saved.outcome()) {
                         case SAVED, EXISTS -> saved.image();
                         case NAME_TAKEN -> {

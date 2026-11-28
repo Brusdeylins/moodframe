@@ -51,8 +51,9 @@ public class BrainstormLibrary {
     static final ChatTool GET_FRAME = new ChatTool("get_frame", "Gets a frame by its id: its aspect ratio and "
             + "resolution.", idArgument("The id of the frame, see list_frames"));
     static final ChatTool LIST_SAVED_IMAGES = new ChatTool("list_saved_images", "Lists the images the user saved "
-            + "to attach to an order again and again (e.g. a logo, a product photo), favorites first: id, name and "
-            + "the description of what each shows and when it fits.", LIST_ARGUMENTS);
+            + "to attach to an order again and again (e.g. a logo, a product photo), favorites first: id, name, the "
+            + "description of what each shows and when it fits, and the instruction MoodFrame adds to the prompt for "
+            + "it by itself.", LIST_ARGUMENTS);
 
     private final MoodService moods;
     private final FrameService frames;
@@ -144,6 +145,7 @@ public class BrainstormLibrary {
                 return list("saved_images", savedImages.getAll(), (SavedImage image) -> entry(image.id(),
                         image.name(), image.favorite())
                         .put("description", image.description() != null ? image.description() : "")
+                        .put("instruction", image.instruction() != null ? image.instruction() : "")
                         .put("size", image.describe()), offset);
             }
             default -> throw new IllegalArgumentException("Unknown tool " + call.name());

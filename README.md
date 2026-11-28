@@ -60,7 +60,8 @@ Google and BFL are not checked. A compatible gateway takes part as soon as it an
 - **Combine and edit:** attach up to 10 images (depending on the model) for a collage, a combination or an edit with a
   new prompt or mood
 - **Saved images:** save a logo, a word mark or a product photo once with a description and attach it again with two
-  clicks; "Reuse" attaches it as well
+  clicks; "Reuse" attaches it as well. An optional prompt instruction (e.g. "show the lettering in white") goes into
+  the prompt for this image only, as `Image <n>: <instruction>` by its position among the attached images
 - **Infographics:** Brainstorm gathers the facts from the web or a YouTube video and lays them out as an infographic,
   with the frame Text in Image
 - **Camera dialog:** camera type, lens, aperture, perspective and shot size, with an example image for every stage
@@ -115,7 +116,8 @@ The tools:
 - **Favorites and trash:** `set_favorite` marks favorites, `restore` takes anything out of the trash; deleting always
   goes to the trash.
 - **Generate:** `preview_generation` shows prompt, format and estimated cost without any request, `generate` creates
-  images or a video in a chat like the send button; `savedImages` attaches saved images by their names.
+  images or a video in a chat like the send button; `savedImages` attaches saved images by their names, and MoodFrame
+  adds the prompt instruction of each to the prompt by itself.
 
 > **Costs:** `generate` costs money at the provider, just like the send button; `preview_generation` tells the estimate
 > first.

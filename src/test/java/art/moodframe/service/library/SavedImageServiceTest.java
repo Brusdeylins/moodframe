@@ -67,7 +67,8 @@ class SavedImageServiceTest {
     @Test
     void savesAFileOnceAndFindsItAgain() throws IOException {
         Path logo = image("acme-red.png", Color.RED, 64, 32);
-        SavedImageService.Saved saved = savedImages.save(logo, "  ACME Logo (red) ", "red logo, lower right");
+        SavedImageService.Saved saved = savedImages.save(logo, "  ACME Logo (red) ", "red logo, lower right",
+                "  Show the lettering\n in white  ");
         assertEquals(SavedImageService.Outcome.SAVED, saved.outcome());
         SavedImage image = saved.image();
         assertEquals("ACME Logo (red)", image.name());
@@ -75,13 +76,15 @@ class SavedImageServiceTest {
         assertEquals(32, image.height());
         assertEquals("PNG", image.format());
         assertEquals("red logo, lower right", image.description());
+        assertEquals("Show the lettering\n in white", image.instruction(), "trimmed, its line breaks kept");
+        assertEquals("Show the lettering\n in white", savedImages.find(image.id()).instruction());
         assertTrue(Files.isRegularFile(savedImages.fileOf(image)), "the library keeps a copy");
         assertTrue(reported.contains("SAVED_IMAGE:" + image.id()), "the main window learns of it");
 
         /*  The same content under another file name is no second copy; the image saved is answered  */
         Path again = Files.copy(logo, tempDir.resolve("copy-of-logo.png"));
         long files = filesInFolder();
-        SavedImageService.Saved same = savedImages.save(again, "Another Name", null);
+        SavedImageService.Saved same = savedImages.save(again, "Another Name", null, null);
         assertEquals(SavedImageService.Outcome.EXISTS, same.outcome());
         assertEquals(image.id(), same.image().id());
         assertEquals(files, filesInFolder());
@@ -97,26 +100,34 @@ class SavedImageServiceTest {
 
     @Test
     void refusesANameTakenTwice() throws IOException {
-        SavedImage word = savedImages.save(image("word-mark.png", Color.GREEN, 120, 40), "Word Mark", null).image();
+        SavedImage word = savedImages.save(image("word-mark.png", Color.GREEN, 120, 40), "Word Mark", null, null)
+                .image();
         assertNotNull(word);
         assertEquals(SavedImageService.Outcome.NAME_TAKEN,
-                savedImages.save(image("other.png", Color.BLUE, 20, 20), "Word Mark", null).outcome());
+                savedImages.save(image("other.png", Color.BLUE, 20, 20), "Word Mark", null, null).outcome());
         assertNull(savedImages.sameFile(tempDir.resolve("other.png")), "nothing was saved");
         assertEquals(SavedImageService.Outcome.FAILED,
-                savedImages.save(tempDir.resolve("other.png"), "  ", null).outcome(), "a name is required");
+                savedImages.save(tempDir.resolve("other.png"), "  ", null, null).outcome(), "a name is required");
 
-        SavedImage photo = savedImages.save(tempDir.resolve("other.png"), "Product Photo", null).image();
+        SavedImage photo = savedImages.save(tempDir.resolve("other.png"), "Product Photo", null, null).image();
         assertFalse(savedImages.rename(photo.id(), "Word Mark"), "the name of another image is refused");
         assertTrue(savedImages.rename(photo.id(), "Product Photo"), "its own name is free");
         assertTrue(savedImages.describe(photo.id(), "  a bottle  "));
         assertEquals("a bottle", savedImages.find(photo.id()).description());
+        assertNull(photo.instruction());
+        assertTrue(savedImages.instruct(photo.id(), "  keep the cap  "));
+        assertEquals("keep the cap", savedImages.find(photo.id()).instruction());
+        assertEquals("a bottle", savedImages.find(photo.id()).description(), "the description stays");
+        assertTrue(savedImages.instruct(photo.id(), "  "));
+        assertNull(savedImages.find(photo.id()).instruction(), "blank is none");
     }
 
     @Test
     void theTrashTakesAnImageAndGivesItBack() throws IOException {
         TrashCenter trash = new TrashCenter();
         trash.register(new SavedImageTrashGroup(savedImages));
-        SavedImage bottle = savedImages.save(image("bottle.png", Color.ORANGE, 30, 60), "Bottle", "a bottle").image();
+        SavedImage bottle = savedImages.save(image("bottle.png", Color.ORANGE, 30, 60), "Bottle", "a bottle",
+                "keep the label").image();
         Path file = savedImages.fileOf(bottle);
 
         assertTrue(savedImages.moveToTrash(bottle.id()));
@@ -128,13 +139,14 @@ class SavedImageServiceTest {
         assertTrue(Files.isRegularFile(file), "its file waits in the library");
 
         /*  Its name is free meanwhile; restored, it takes the next free one  */
-        SavedImage taker = savedImages.save(image("taker.png", Color.CYAN, 10, 10), "Bottle", null).image();
+        SavedImage taker = savedImages.save(image("taker.png", Color.CYAN, 10, 10), "Bottle", null, null).image();
         assertTrue(trash.restore(TrashGroup.Kind.SAVED_IMAGES, bottle.id()));
         assertEquals("Bottle (1)", savedImages.find(bottle.id()).name());
+        assertEquals("keep the label", savedImages.find(bottle.id()).instruction(), "restored with its instruction");
 
         /*  Saving its file again while it is in the trash brings it back under the new name  */
         assertTrue(savedImages.moveToTrash(bottle.id()));
-        SavedImageService.Saved again = savedImages.save(tempDir.resolve("bottle.png"), "Bottle Again", null);
+        SavedImageService.Saved again = savedImages.save(tempDir.resolve("bottle.png"), "Bottle Again", null, null);
         assertEquals(SavedImageService.Outcome.SAVED, again.outcome());
         assertEquals(bottle.id(), again.image().id());
         assertEquals("Bottle Again", again.image().name());
