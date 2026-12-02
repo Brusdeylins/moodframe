@@ -3,6 +3,7 @@ package art.moodframe.service.library;
 import art.moodframe.model.SavedImage;
 import art.moodframe.repository.SavedImageRepository;
 import art.moodframe.util.ImageImport;
+import art.moodframe.util.ImageImportException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,6 +23,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -42,6 +45,10 @@ import java.util.UUID;
 public class SavedImageService {
 
     private static final Logger logger = LoggerFactory.getLogger(SavedImageService.class);
+
+    /*  The list in the folder of the saved images of the stored files the import cannot take in, by their SHA-256,
+        one per line, so the start does not try them again  */
+    static final String SKIPPED = ".import-skipped";
 
     /** What {@link #save} did. */
     public enum Outcome {
@@ -247,7 +254,8 @@ public class SavedImageService {
 
     /**
      * Starts the saved images once, at the start of the application, before anything uses them: takes in again the
-     * stored files that normalization changes, see {@link #normalizeStored()}.
+     * stored files that normalization changes, at the cost of a look at the header of the others, see
+     * {@link #normalizeStored()}.
      *
      * @since 2.1.7
      */
@@ -260,8 +268,10 @@ public class SavedImageService {
     /**
      * Takes in again the files of the saved images, in use and in the trash, that normalization changes: a WebP, a
      * photo with an Exif orientation other than 1, a CMYK JPEG. Each gets its new file, size and SHA-256, its old file
-     * goes; the others stay untouched, so a second run changes nothing. An image whose new file another image has
-     * already stays as it is. Reads and writes files, so it runs off the JavaFX thread.
+     * goes; a file taken in already costs only a look at its header ({@link ImageImport#isTakenIn}), so a second run
+     * changes nothing. A file the import refuses, or whose new file another image has already, stays as it is and is
+     * listed by its SHA-256 in {@value #SKIPPED}, so it is not tried again; a hash no saved image has any longer
+     * leaves that list. Reads and writes files, so it runs off the JavaFX thread.
      *
      * @return the number of images that got a new file
      * @since 2.1.7
@@ -269,21 +279,43 @@ public class SavedImageService {
     public synchronized int normalizeStored() {
         List<SavedImage> images = new ArrayList<>(getAll());
         images.addAll(getDeleted());
+        Path list = folder.resolve(SKIPPED);
+        Set<String> skipped = new TreeSet<>();
+        try {
+            if (Files.isRegularFile(list))
+                Files.readAllLines(list).stream().map(String::strip).filter((String line) -> !line.isEmpty())
+                        .forEach(skipped::add);
+        }
+        catch (IOException e) {
+            logger.warn("Failed to read {}: {}", list, e.getMessage());
+        }
+
+        Set<String> skip = new TreeSet<>();
         int changed = 0;
         for (SavedImage image : images) {
-            Path stored = fileOf(image);
-            if (!Files.isRegularFile(stored))
+            if (skipped.contains(image.sha256())) {
+                skip.add(image.sha256());
                 continue;
+            }
+            Path stored = fileOf(image);
             ImageImport.Imported imported;
             try {
-                imported = ImageImport.normalize(stored);
+                if (!Files.isRegularFile(stored) || ImageImport.isTakenIn(stored))
+                    continue;
+                imported = takeIn(stored);
+            }
+            catch (ImageImportException e) {
+                logger.warn("Cannot take in the saved image {} again; it stays as it is: {}", image.name(),
+                        e.getMessage());
+                skip.add(image.sha256());
+                continue;
             }
             catch (IOException e) {
                 logger.warn("Failed to take in the saved image {} again: {}", image.name(), e.getMessage());
                 continue;
             }
             try {
-                if (imported.converted() && replaceFile(image, imported))
+                if (imported.converted() && replaceFile(image, imported, skip))
                     changed++;
             }
             catch (IOException e) {
@@ -293,17 +325,40 @@ public class SavedImageService {
                 imported.discard();
             }
         }
+
+        /*  the list keeps the hashes of the saved images still there, and is gone once empty  */
+        if (!skip.equals(skipped)) {
+            try {
+                if (skip.isEmpty())
+                    Files.deleteIfExists(list);
+                else {
+                    Files.createDirectories(folder);
+                    Files.write(list, skip);
+                }
+            }
+            catch (IOException e) {
+                logger.warn("Failed to write {}: {}", list, e.getMessage());
+            }
+        }
         return changed;
     }
 
-    /*  gives a saved image the file it was taken in as, unless another image has this file already  */
-    private boolean replaceFile(SavedImage image, ImageImport.Imported imported) throws IOException {
+    /*  takes in a stored file that the import changes; the tests count the calls  */
+    ImageImport.Imported takeIn(Path stored) throws IOException {
+        return ImageImport.normalize(stored);
+    }
+
+    /*  gives a saved image the file it was taken in as, unless another image has this file already: then its hash
+        goes into skip  */
+    private boolean replaceFile(SavedImage image, ImageImport.Imported imported, Set<String> skip)
+            throws IOException {
         String hash = sha256(imported.file());
         SavedImage same = access.call(() -> repository.findBySha256(hash).orElse(null), null,
                 "Failed to look up the saved image of " + image.file());
         if (same != null && !same.id().equals(image.id())) {
             logger.warn("The saved image {} taken in again equals the saved image {}; it stays as it is",
                     image.name(), same.name());
+            skip.add(image.sha256());
             return false;
         }
         String file = hash + "." + typeOf(imported.file());

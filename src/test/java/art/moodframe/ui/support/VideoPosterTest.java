@@ -1,5 +1,6 @@
 package art.moodframe.ui.support;
 
+import art.moodframe.util.Programs;
 import javafx.application.Platform;
 import javafx.scene.image.Image;
 import org.junit.jupiter.api.AfterEach;
@@ -100,7 +101,7 @@ class VideoPosterTest {
         assertFalse(Files.exists(poster));
 
         /*  With JavaFX Media known to be unusable, the poster goes straight to ffmpeg, here to none  */
-        assumeTrue(SystemOpen.findProgram("ffmpeg") == null, "ffmpeg is in the PATH");
+        assumeTrue(Programs.find("ffmpeg") == null, "ffmpeg is in the PATH");
         MediaSupport.failed(new RuntimeException("Could not create player!"));
         CompletableFuture<Image> load = VideoPoster.load(video);
         assertThrows(ExecutionException.class, () -> load.get(10, TimeUnit.SECONDS));

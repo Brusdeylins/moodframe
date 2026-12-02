@@ -7,10 +7,12 @@ All notable changes to this project will be documented in this file.
 ### IMPROVEMENT
 - Images: every place that takes an image (attachments by file, drag and drop, clipboard, the edit pencil and
   "Reuse", saved images, Mood from image, the MCP arguments `referenceImages` and `image`) reads PNG, JPEG, WebP,
-  SVG, GIF, TIFF and BMP, and HEIC/HEIF and AVIF (iPhone photos) through the codec of the system: always on macOS,
-  on Windows with the HEIF and HEVC extensions of the Microsoft Store, on Linux with `heif-convert` of libheif; the
-  format is told by the content, not by the name; an image is converted once when it comes in: PNG and JPEG stay as
-  they are, an SVG becomes a PNG with its transparency (long edge 2048 px), a photo a JPEG, everything else a PNG
+  SVG, GIF, TIFF and BMP, and HEIC/HEIF and AVIF (iPhone photos) through the codec of the system: on macOS (AVIF
+  from macOS 13), on Windows with the HEIF and HEVC extensions of the Microsoft Store, on Linux with `heif-dec` (or
+  `heif-convert`) of libheif and its decoder plugins; a missing decoder asks for its installation instead of calling
+  the file damaged; the format is told by the content, not by the name; an image is converted once when it comes
+  in: PNG and JPEG stay as they are, an SVG becomes a PNG with its transparency (long edge 2048 px), a photo a JPEG,
+  everything else a PNG
 - Images: a photo taken upright stands upright (Exif orientation); a CMYK JPEG (print logos, stock images) is
   converted to RGB with its color profile; an image that cannot be read, is too large (over 64 megapixels or
   100 MB) or needs a missing codec is refused with a message in the chosen language that names the reason and what
@@ -19,7 +21,7 @@ All notable changes to this project will be documented in this file.
 
 ### BUGFIX
 - Attachments and saved images: a WebP file no longer fails with "Cannot read image file"; saved WebP images, and
-  saved photos stored lying, are converted at the start, so they show their preview and can be attached
+  saved photos stored lying, are converted once at the start, so they show their preview and can be attached
 - Gemini: a reference image is sent with its real type instead of always as PNG
 
 ## 2.1.6 (2026-11-28)

@@ -1,5 +1,6 @@
 package art.moodframe.ui.support;
 
+import art.moodframe.util.Programs;
 import javafx.application.Platform;
 import javafx.scene.Group;
 import javafx.scene.Scene;
@@ -164,7 +165,7 @@ public final class VideoPoster {
 
     /*  Takes the frame with the ffmpeg of the PATH in the background, as a process never runs on the FX thread  */
     private static CompletableFuture<Image> extract(Path video, Path poster) {
-        return CompletableFuture.supplyAsync(() -> runFfmpeg(SystemOpen.findProgram("ffmpeg"), video, poster),
+        return CompletableFuture.supplyAsync(() -> runFfmpeg(Programs.find("ffmpeg"), video, poster),
                 DiskWorker.get());
     }
 

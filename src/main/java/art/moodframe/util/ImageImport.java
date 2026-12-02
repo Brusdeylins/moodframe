@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
@@ -81,6 +82,13 @@ public final class ImageImport {
     static final int SVG_EDGE = 2048;
     static final float JPEG_QUALITY = 0.92f;
     static final Duration TIMEOUT = Duration.ofSeconds(30);
+
+    /*  What libheif prints for an image it has no decoder for (libheif/error.cc): with decoder plugins, built without
+        them, and before them (1.12: "Unsupported feature: Unsupported codec")  */
+    private static final List<String> DECODER_MISSING = List.of(
+            "No decoding plugin installed for this compression format",
+            "Support for this compression format has not been built in",
+            "Unsupported codec");
 
     /*  The folder of the converted images, one subfolder per image  */
     private static final Path FOLDER = Path.of(System.getProperty("java.io.tmpdir"), "moodframe-import");
@@ -128,11 +136,12 @@ public final class ImageImport {
          * Converts an image into a PNG.
          *
          * @param source the HEIC or AVIF
+         * @param format its format, {@link ImageFormat#HEIC} or {@link ImageFormat#AVIF}
          * @param png    the PNG to write, in a private folder
          * @return the Exif orientation the converter reports for the image, 1 for none; the PNG may carry its own
          * @throws IOException an {@link ImageImportException} with the reason if the conversion fails
          */
-        int toPng(Path source, Path png) throws IOException;
+        int toPng(Path source, ImageFormat format, Path png) throws IOException;
     }
 
     /*  The converter of this system, found on first use; empty if it has none, null before  */
@@ -191,7 +200,7 @@ public final class ImageImport {
             throw new ImageImportException(Reason.UNSUPPORTED, name, null);
         try {
             return switch (format) {
-                case PNG, JPEG -> photo(source, name, format, extension);
+                case PNG, JPEG -> photo(source, name, format);
                 case HEIC, AVIF -> converted(source, name, format);
                 case SVG -> store(svg(Files.readAllBytes(source), name), name, format, true);
                 default -> decoded(source, name, format, format != ImageFormat.WEBP || lossless(head));
@@ -263,6 +272,24 @@ public final class ImageImport {
     }
 
     /**
+     * Tells by the header and the metadata alone, without decoding the pixels, whether {@link #normalize(Path)} hands
+     * a file on as it is: a PNG or JPEG named after its format that stands upright and is no CMYK JPEG.
+     *
+     * @param file the file
+     * @return true if taking it in leaves it as it is
+     * @throws IOException if the file cannot be read
+     */
+    public static boolean isTakenIn(Path file) throws IOException {
+        byte[] head;
+        try (InputStream input = Files.newInputStream(file)) {
+            head = input.readNBytes(ImageFormat.HEAD);
+        }
+        ImageFormat format = ImageFormat.of(head);
+        return (format == ImageFormat.PNG || format == ImageFormat.JPEG)
+                && format.extensions().contains(extensionOf(file.getFileName().toString())) && upright(metadata(file));
+    }
+
+    /**
      * Deletes a converted file with its folder, once nothing needs it any more; a file outside the folder of the
      * converted images stays, so a file of the user is never deleted.
      *
@@ -301,30 +328,26 @@ public final class ImageImport {
 
     /*  ===== the formats =====  */
 
-    /*  A PNG or JPEG: itself if upright and named after its format, a copy if only the name is wrong, else
-        decoded, turned upright and written again; a CMYK or YCCK JPEG goes through the TwelveMonkeys reader  */
-    private static Imported photo(Path source, String name, ImageFormat format, String extension) throws IOException {
-        Metadata metadata = metadata(source);
-        int orientation = orientation(metadata);
-        JpegDirectory jpeg = metadata != null ? metadata.getFirstDirectoryOfType(JpegDirectory.class) : null;
-        boolean cmyk = jpeg != null
-                && Integer.valueOf(4).equals(jpeg.getInteger(JpegDirectory.TAG_NUMBER_OF_COMPONENTS));
+    /*  A PNG or JPEG: itself if taken in already (isTakenIn), a copy if only the name is wrong, else decoded,
+        turned upright and written again; a CMYK or YCCK JPEG goes through the TwelveMonkeys reader  */
+    private static Imported photo(Path source, String name, ImageFormat format) throws IOException {
         ImageSize size = ImageSize.read(source);
         if (size == null)
             throw new ImageImportException(Reason.UNREADABLE, name, null);
         if ((long) size.width() * size.height() > MAX_PIXELS)
             throw new ImageImportException(Reason.TOO_LARGE, name, null);
-        if (orientation == 1 && !cmyk) {
-            if (format.extensions().contains(extension))
-                return new Imported(source, size.width(), size.height(), format, false);
+        if (isTakenIn(source))
+            return new Imported(source, size.width(), size.height(), format, false);
+        Metadata metadata = metadata(source);
+        if (upright(metadata)) {
             Path copy = target(name, format.extensions().get(0));
             Files.copy(source, copy);
             return new Imported(copy, size.width(), size.height(), format, true);
         }
-        BufferedImage image = cmyk ? cmyk(source, name) : ImageIO.read(source.toFile());
+        BufferedImage image = isCmyk(metadata) ? cmyk(source, name) : ImageIO.read(source.toFile());
         if (image == null)
             throw new ImageImportException(Reason.UNREADABLE, name, null);
-        image = oriented(image, orientation);
+        image = oriented(image, orientation(metadata));
         return format == ImageFormat.PNG ? write(image, name, "png", format) : write(rgb(image), name, "jpg", format);
     }
 
@@ -382,7 +405,7 @@ public final class ImageImport {
         Path folder = Files.createTempDirectory(folder(), "convert-");
         try {
             Path png = folder.resolve("converted.png");
-            int reported = system.toPng(source, png);
+            int reported = system.toPng(source, format, png);
             ImageSize size = ImageSize.read(png);
             if (size == null)
                 throw new ImageImportException(Reason.UNREADABLE, name, null);
@@ -584,6 +607,17 @@ public final class ImageImport {
         return 1;
     }
 
+    /*  A CMYK or Adobe YCCK JPEG: 4 components  */
+    private static boolean isCmyk(Metadata metadata) {
+        JpegDirectory jpeg = metadata != null ? metadata.getFirstDirectoryOfType(JpegDirectory.class) : null;
+        return jpeg != null && Integer.valueOf(4).equals(jpeg.getInteger(JpegDirectory.TAG_NUMBER_OF_COMPONENTS));
+    }
+
+    /*  Upright as stored: Exif orientation 1 or none, and no CMYK JPEG, which needs decoding as well  */
+    private static boolean upright(Metadata metadata) {
+        return orientation(metadata) == 1 && !isCmyk(metadata);
+    }
+
     private static String extensionOf(String name) {
         int dot = name.lastIndexOf('.');
         return dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
@@ -613,17 +647,24 @@ public final class ImageImport {
         converter = fake;
     }
 
-    /*  macOS: sips, always there; Windows: the WIC codecs through PowerShell, if the HEIF/HEVC resp. AV1
-        extensions are installed; Linux: heif-convert of libheif in the PATH  */
+    /*  macOS: sips, always there, for AVIF from macOS 13; Windows: the WIC codecs through PowerShell, if the
+        HEIF/HEVC resp. AV1 extensions are installed; Linux: heif-dec of libheif in the PATH, or its old name
+        heif-convert  */
     private static Converter detect() {
         switch (platform()) {
             case "mac" -> {
                 Path sips = Path.of("/usr/bin/sips");
                 if (!Files.isExecutable(sips))
                     return null;
-                return (Path source, Path png) -> {
+                return (Path source, ImageFormat format, Path png) -> {
+                    String version = System.getProperty("os.version", "");
+
+                    /*  sips of macOS 11 and 12 knows no AVIF, so it does not even run  */
+                    if (failure("mac", version, format, "") == Reason.CODEC_MISSING)
+                        throw new ImageImportException(Reason.CODEC_MISSING, source.getFileName().toString(), null);
                     run(new ProcessBuilder(sips.toString(), "-s", "format", "png", source.toString(), "--out",
-                            png.toString()), png, TIMEOUT, Reason.UNREADABLE, source);
+                            png.toString()), png, TIMEOUT, (String printed) -> failure("mac", version, format, printed),
+                            source);
                     return 1;
                 };
             }
@@ -632,29 +673,54 @@ public final class ImageImport {
                 if (powershell == null)
                     return null;
                 String script = Base64.getEncoder().encodeToString(WINDOWS_SCRIPT.getBytes(StandardCharsets.UTF_16LE));
-                return (Path source, Path png) -> {
+                return (Path source, ImageFormat format, Path png) -> {
                     ProcessBuilder builder = new ProcessBuilder(powershell.toString(), "-NoProfile",
                             "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", script);
                     builder.environment().put("MOODFRAME_IMPORT_SOURCE", source.toString());
                     builder.environment().put("MOODFRAME_IMPORT_TARGET", png.toString());
 
-                    /*  a missing codec shows up as a failing decoder  */
-                    String output = run(builder, png, TIMEOUT, Reason.CODEC_MISSING, source).strip();
+                    String output = run(builder, png, TIMEOUT, (String printed) -> failure("windows", "", format,
+                            printed), source).strip();
                     String last = output.substring(output.lastIndexOf('\n') + 1).strip();
                     return last.matches("[1-8]") ? Integer.parseInt(last) : 1;
                 };
             }
             default -> {
-                Path heifConvert = Programs.find("heif-convert");
-                if (heifConvert == null)
+                Path heifDec = Programs.find("heif-dec");
+                Path decoder = heifDec != null ? heifDec : Programs.find("heif-convert");
+                if (decoder == null)
                     return null;
-                return (Path source, Path png) -> {
-                    run(new ProcessBuilder(heifConvert.toString(), source.toString(), png.toString()), png, TIMEOUT,
-                            Reason.UNREADABLE, source);
+                return (Path source, ImageFormat format, Path png) -> {
+                    run(new ProcessBuilder(decoder.toString(), source.toString(), png.toString()), png, TIMEOUT,
+                            (String printed) -> failure("linux", "", format, printed), source);
                     return 1;
                 };
             }
         }
+    }
+
+    /**
+     * Tells why the converter of a system fails on an HEIC or AVIF, so a missing decoder asks for its installation
+     * and only a damaged file counts as unreadable. sips reads AVIF from macOS 13 on (an older JDK names Big Sur
+     * {@code 10.16}); libheif names a missing decoder in what heif-dec prints; on Windows every failing WIC decoder
+     * counts as a missing codec.
+     *
+     * @param platform  {@code mac}, {@code windows} or {@code linux}, see {@link #platform()}
+     * @param osVersion the version of the system, {@code os.version}; only macOS needs it
+     * @param format    {@link ImageFormat#HEIC} or {@link ImageFormat#AVIF}
+     * @param output    what the converter printed, empty before it ran
+     * @return {@link Reason#CODEC_MISSING} for a missing decoder, else {@link Reason#UNREADABLE}
+     */
+    static Reason failure(String platform, String osVersion, ImageFormat format, String output) {
+        return switch (platform) {
+            case "mac" -> {
+                String major = osVersion.strip().split("\\.")[0];
+                yield format == ImageFormat.AVIF && major.matches("\\d{1,3}") && Integer.parseInt(major) < 13
+                        ? Reason.CODEC_MISSING : Reason.UNREADABLE;
+            }
+            case "windows" -> Reason.CODEC_MISSING;
+            default -> DECODER_MISSING.stream().anyMatch(output::contains) ? Reason.CODEC_MISSING : Reason.UNREADABLE;
+        };
     }
 
     /**
@@ -663,14 +729,14 @@ public final class ImageImport {
      * @param builder the program with its arguments
      * @param output  the file it writes
      * @param timeout the longest time it may take
-     * @param failure the reason of a failing conversion
+     * @param failure the reason of a failing conversion, by what the program printed
      * @param source  the image, for the message
      * @return what the program printed
      * @throws IOException an {@link ImageImportException}: on a timeout {@link Reason#UNREADABLE}, on an exit code
      *                     other than 0 or without the output the failure
      */
-    static String run(ProcessBuilder builder, Path output, Duration timeout, Reason failure, Path source)
-            throws IOException {
+    static String run(ProcessBuilder builder, Path output, Duration timeout, Function<String, Reason> failure,
+                      Path source) throws IOException {
         String name = source.getFileName().toString();
         Path log = output.resolveSibling(output.getFileName() + ".log");
         builder.redirectErrorStream(true).redirectOutput(log.toFile());
@@ -683,7 +749,7 @@ public final class ImageImport {
             }
             String printed = new String(Files.readAllBytes(log), Charset.defaultCharset());
             if (process.exitValue() != 0 || !Files.isRegularFile(output) || Files.size(output) == 0)
-                throw new ImageImportException(failure, name, new IOException("The converter "
+                throw new ImageImportException(failure.apply(printed), name, new IOException("The converter "
                         + builder.command().get(0) + " failed with exit code " + process.exitValue() + ": "
                         + printed.strip()));
             return printed;

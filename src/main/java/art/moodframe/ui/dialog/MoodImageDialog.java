@@ -275,7 +275,7 @@ public class MoodImageDialog extends Stage {
                 Platform.runLater(() -> {
                     if (run != loadCount) {
                         if (imported != null)
-                            imported.discard();
+                            DiskWorker.get().execute(imported::discard);
                     }
                     else if (failure != null) {
                         logger.warn("Cannot take in the image for its mood: {}", failure.getMessage());
@@ -292,7 +292,7 @@ public class MoodImageDialog extends Stage {
         Image image = new Image(imported.file().toUri().toString(), LOAD_SIDE, LOAD_SIDE, true, true, true);
         loading = image;
         Runnable take = () -> {
-            imported.discard();
+            DiskWorker.get().execute(imported::discard);
             if (loading == image) {
                 loading = null;
                 takeImage(image);

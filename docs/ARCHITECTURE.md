@@ -188,7 +188,10 @@ itself needs no JavaFX: the `ChatLibrary` changes these models on the calling th
   JPEG standing upright, HEIC and AVIF by the codec of the system as a separate process of at most 30 s), off the
   JavaFX thread: an attachment on the pool of `ImageAttachmentService`, a saved image on the worker of the window,
   the clipboard and "Mood from image" on `DiskWorker`; the startup thread takes in the stored saved images again
-  that the import changes (`SavedImageService.start()`). A file the import or a paste wrote lives in
+  that the import changes (`SavedImageService.start()`): a file taken in already costs a look at its header
+  (`ImageImport.isTakenIn`, the same rule as the import), and a file the import refuses or whose result another saved
+  image has already is listed by its SHA-256 in `.import-skipped` in the folder of the saved images and not tried
+  again; a hash no saved image has any longer leaves the list. A file the import or a paste wrote lives in
   `<tmp>/moodframe-import` only while something needs it (an attachment until its slot lets go, a saved image until
   the library holds its copy, an MCP reference until it is encoded); `ImageImport.discard` never deletes a file of
   the user, and `sweep` at startup removes what a crash left behind.
@@ -285,11 +288,13 @@ services, not in the wiring: `MoodService.followTrash` lets the moods lose the b
 Creating a service reads and writes nothing. What a service does once per program start is its `start()`, which
 the startup calls after the registration: `PromptBlockService`, `ColorStyleService` and `MoodService` give a block,
 palette or mood of the user that is named like a standard one the next free name, as a new version may bring new
-standard names (so this is no one-time migration); the moods last, as they refer to blocks and palettes. The
-`TrashCleanupService` starts its cleanup every 6 hours in `start()`, which the startup calls when it creates it. The
-folders of the thumbnails and the trash are created by the first file written there, not by `ThumbnailManager` or
-`TrashManager`; so are the database (`DatabaseManager`), the logs (logback) and the configured images folder
-(`ImageFileStore`), while the configuration creates only `~/.moodframe` for its file.
+standard names (so this is no one-time migration); the moods last, as they refer to blocks and palettes.
+`startLibrary` runs these starts: first `ImageImport.sweep()`, which removes the converted images an earlier run
+left behind, last `SavedImageService.start()`, which takes in the stored saved images again that the import changes
+(see "Image import"). The `TrashCleanupService` starts its cleanup every 6 hours in `start()`, which the startup
+calls when it creates it. The folders of the thumbnails and the trash are created by the first file written there,
+not by `ThumbnailManager` or `TrashManager`; so are the database (`DatabaseManager`), the logs (logback) and the
+configured images folder (`ImageFileStore`), while the configuration creates only `~/.moodframe` for its file.
 `net.HttpClients` and its `CorporateProxyConfig` read the proxy settings and the certificate folder
 on their first use; the start creates that folder (`CertificateStore.createDirectory`), so the user finds it.
 

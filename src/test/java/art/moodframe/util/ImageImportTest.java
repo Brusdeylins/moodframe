@@ -36,6 +36,7 @@ import java.util.zip.CRC32;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -125,7 +126,7 @@ class ImageImportTest {
         assertEquals(0, image.getRGB(10, 10) >>> 24, "the empty left half stays transparent");
         assertEquals(0xFFFF0000, image.getRGB(2000, 500), "the rectangle grows along");
 
-        ImageImport.Imported viewBox = ImageImport.normalize(text("box.svg", "﻿<?xml version=\"1.0\"?>\n<svg "
+        ImageImport.Imported viewBox = ImageImport.normalize(text("box.svg", "\uFEFF<?xml version=\"1.0\"?>\n<svg "
                 + "xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 100\"><circle cx=\"50\" cy=\"50\" r=\"40\"/>"
                 + "</svg>"));
         assertEquals(2048, viewBox.width());
@@ -185,6 +186,17 @@ class ImageImportTest {
     }
 
     @Test
+    void theHeaderTellsWhatTheImportLeavesAsItIs() throws Exception {
+        Path png = image("plain.png", "png", 8, 8, false);
+        assertTrue(ImageImport.isTakenIn(png));
+        assertTrue(ImageImport.isTakenIn(image("plain.jpg", "jpg", 8, 8, false)));
+        assertFalse(ImageImport.isTakenIn(Files.copy(png, dir.resolve("named-wrong.jpg"))), "a PNG named JPEG");
+        assertFalse(ImageImport.isTakenIn(TestImages.rotatedJpeg(dir.resolve("lying.jpg"), 8, 4)), "rotated");
+        assertFalse(ImageImport.isTakenIn(TestImages.cmykJpeg(dir.resolve("print.jpg"))), "CMYK");
+        assertFalse(ImageImport.isTakenIn(image("badge.gif", "gif", 8, 8, false)), "another format");
+    }
+
+    @Test
     void aCmykJpegBecomesAnRgbJpegWithPlausibleColors() throws Exception {
         Path cmyk = TestImages.cmykJpeg(dir.resolve("cmyk.jpg"));
         Path ycck = ycckJpeg("ycck.jpg");
@@ -232,7 +244,7 @@ class ImageImportTest {
     void anHeicGoesToTheConverterAndBecomesJpegWhenOpaqueAndPngWithAlpha() throws Exception {
         Path heic = bytes("IMG_0001.HEIC", Base64.getEncoder().encodeToString(heifHead("heic")));
         Path avif = bytes("photo.avif", Base64.getEncoder().encodeToString(heifHead("avif")));
-        ImageImport.useConverter(Optional.of((Path source, Path png) -> {
+        ImageImport.useConverter(Optional.of((Path source, ImageFormat format, Path png) -> {
             ImageIO.write(pixels(32, 16, source.toString().endsWith(".avif")), "png", png.toFile());
             return 1;
         }));
@@ -245,7 +257,7 @@ class ImageImportTest {
         assertEquals(ImageFormat.AVIF, transparent.source());
 
         /*  An orientation the converter reports turns the image upright  */
-        ImageImport.useConverter(Optional.of((Path source, Path png) -> {
+        ImageImport.useConverter(Optional.of((Path source, ImageFormat format, Path png) -> {
             ImageIO.write(pixels(32, 16, false), "png", png.toFile());
             return 6;
         }));
@@ -265,14 +277,58 @@ class ImageImportTest {
         Path output = dir.resolve("out.png");
         Path source = dir.resolve("IMG_0002.HEIC");
         assertEquals(Reason.CODEC_MISSING, assertThrows(ImageImportException.class, () -> ImageImport.run(
-                new ProcessBuilder("false"), output, Duration.ofSeconds(10), Reason.CODEC_MISSING, source)).reason());
+                new ProcessBuilder("sh", "-c", "echo 'Unsupported codec'; exit 1"), output, Duration.ofSeconds(10),
+                (String printed) -> printed.contains("codec") ? Reason.CODEC_MISSING : Reason.UNREADABLE, source))
+                .reason(), "the reason by what the program printed");
         assertEquals(Reason.UNREADABLE, assertThrows(ImageImportException.class, () -> ImageImport.run(
-                new ProcessBuilder("sleep", "10"), output, Duration.ofMillis(200), Reason.CODEC_MISSING, source))
-                .reason(), "a timeout");
+                new ProcessBuilder("sleep", "10"), output, Duration.ofMillis(200),
+                (String printed) -> Reason.CODEC_MISSING, source)).reason(), "a timeout");
         assertFalse(Files.exists(dir.resolve("out.png.log")));
         assertEquals(Reason.UNREADABLE, assertThrows(ImageImportException.class, () -> ImageImport.run(
-                new ProcessBuilder("true"), output, Duration.ofSeconds(10), Reason.UNREADABLE, source)).reason(),
-                "no output");
+                new ProcessBuilder("true"), output, Duration.ofSeconds(10), (String printed) -> Reason.UNREADABLE,
+                source)).reason(), "no output");
+    }
+
+    @Test
+    void aMissingDecoderAsksForTheCodecAndOnlyADamagedFileIsUnreadable() {
+        assertEquals(Reason.CODEC_MISSING, ImageImport.failure("mac", "12.7.1", ImageFormat.AVIF, ""));
+        assertEquals(Reason.CODEC_MISSING, ImageImport.failure("mac", "10.16", ImageFormat.AVIF, ""),
+                "Big Sur as an older JDK names it");
+        assertEquals(Reason.UNREADABLE, ImageImport.failure("mac", "13.0", ImageFormat.AVIF, ""));
+        assertEquals(Reason.UNREADABLE, ImageImport.failure("mac", "12.7.1", ImageFormat.HEIC, ""));
+        assertEquals(Reason.UNREADABLE, ImageImport.failure("mac", "", ImageFormat.AVIF, ""), "unknown counts as new");
+
+        /*  What heif-dec of libheif prints without a decoder (plugins, built without, 1.12), and for a damaged file  */
+        assertEquals(Reason.CODEC_MISSING, ImageImport.failure("linux", "", ImageFormat.HEIC, "Could not decode "
+                + "image: Error while loading plugin: No decoding plugin installed for this compression format"));
+        assertEquals(Reason.CODEC_MISSING, ImageImport.failure("linux", "", ImageFormat.AVIF, "Could not decode "
+                + "image: Error while loading plugin: Support for this compression format has not been built in"));
+        assertEquals(Reason.CODEC_MISSING, ImageImport.failure("linux", "", ImageFormat.HEIC,
+                "Could not decode image: 0: Unsupported feature: Unsupported codec"));
+        assertEquals(Reason.UNREADABLE, ImageImport.failure("linux", "", ImageFormat.HEIC,
+                "Could not read HEIF/AVIF file: Invalid input: No 'ftyp' box"));
+
+        assertEquals(Reason.CODEC_MISSING, ImageImport.failure("windows", "", ImageFormat.HEIC, "anything"));
+    }
+
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void anAvifOnMacOsBelow13NeverRunsSipsAndADamagedHeicIsUnreadable() throws Exception {
+        Path avif = bytes("old-mac.avif", Base64.getEncoder().encodeToString(heifHead("avif")));
+        Path heic = bytes("damaged.heic", Base64.getEncoder().encodeToString(heifHead("heic")));
+        String version = System.getProperty("os.version");
+        try {
+            System.setProperty("os.version", "12.7.1");
+            ImageImportException missing = assertThrows(ImageImportException.class, () -> ImageImport.normalize(avif));
+            assertEquals(Reason.CODEC_MISSING, missing.reason());
+            assertNull(missing.getCause(), "decided before sips runs");
+            assertTrue(missing.getMessage().contains("macOS 13"));
+            assertEquals(Reason.UNREADABLE, assertThrows(ImageImportException.class, () -> ImageImport.normalize(
+                    heic)).reason(), "sips fails on the damaged file");
+        }
+        finally {
+            System.setProperty("os.version", version);
+        }
     }
 
     @Test

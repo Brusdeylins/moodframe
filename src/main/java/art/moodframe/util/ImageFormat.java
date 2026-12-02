@@ -189,7 +189,7 @@ public enum ImageFormat {
         "<svg"  */
     private static boolean svg(byte[] head) {
         String text = new String(head, StandardCharsets.UTF_8);
-        if (text.startsWith("﻿"))
+        if (text.startsWith("\uFEFF"))
             text = text.substring(1);
         return text.stripLeading().startsWith("<") && text.contains("<svg");
     }

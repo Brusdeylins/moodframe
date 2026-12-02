@@ -29,7 +29,7 @@ public final class SystemOpen {
      * @return true with the AWT desktop support for opening files, or with xdg-open in the PATH
      */
     public static boolean isAvailable() {
-        return desktopOpens() || findProgram("xdg-open") != null;
+        return desktopOpens() || Programs.find("xdg-open") != null;
     }
 
     /**
@@ -98,21 +98,6 @@ public final class SystemOpen {
     /*  Only web pages go to the browser, never a file or a custom scheme from foreign text  */
     static boolean isWebUrl(String url) {
         return url != null && (url.startsWith("https://") || url.startsWith("http://"));
-    }
-
-    /**
-     * Finds a program in the PATH.
-     *
-     * @param name the name of the program, without ".exe"
-     * @return its executable, or null if it is not in the PATH
-     */
-    public static Path findProgram(String name) {
-        return findProgram(name, System.getenv("PATH"));
-    }
-
-    /*  The executable of a program in a search path like PATH, under Windows with ".exe"  */
-    static Path findProgram(String name, String searchPath) {
-        return Programs.find(name, searchPath);
     }
 
     private static boolean desktopOpens() {

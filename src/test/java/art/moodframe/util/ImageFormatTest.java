@@ -28,7 +28,7 @@ class ImageFormatTest {
         assertEquals(ImageFormat.HEIC, ImageFormat.of(ftyp("mif1", "mif1", "miaf")));
         assertEquals(ImageFormat.AVIF, ImageFormat.of(ftyp("mif1", "mif1", "avif")));
         assertNull(ImageFormat.of(ftyp("mp42", "isom", "mp41")), "a video");
-        assertEquals(ImageFormat.SVG, ImageFormat.of("﻿<?xml version=\"1.0\"?>\n<svg/>".getBytes(
+        assertEquals(ImageFormat.SVG, ImageFormat.of("\uFEFF<?xml version=\"1.0\"?>\n<svg/>".getBytes(
                 StandardCharsets.UTF_8)));
         assertEquals(ImageFormat.SVG, ImageFormat.of("  <svg xmlns=\"http://www.w3.org/2000/svg\"/>".getBytes(
                 StandardCharsets.UTF_8)));

@@ -6,6 +6,7 @@ import art.moodframe.repository.SavedImageRepository;
 import art.moodframe.service.trash.TrashCenter;
 import art.moodframe.service.trash.TrashEntry;
 import art.moodframe.service.trash.TrashGroup;
+import art.moodframe.util.ImageImport;
 import art.moodframe.util.TestImages;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,9 @@ class SavedImageServiceTest {
 
     @TempDir
     static Path tempDir;
+
+    /*  a lossy 1×1 WebP of the Google WebP FAQ (https://developers.google.com/speed/webp/faq), taken in as JPEG  */
+    private static final String WEBP_LOSSY = "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
 
     private static Path folder;
     private static SavedImageService savedImages;
@@ -216,5 +220,61 @@ class SavedImageServiceTest {
         assertFalse(upright.sha256().equals(photo.sha256()), "a new hash");
         assertEquals(0, savedImages.normalizeStored(), "a second run changes nothing");
         assertTrue(savedImages.deletePermanently(photo.id()), "the trash stays as the other tests expect it");
+    }
+
+    @Test
+    void theStartLooksOnlyAtTheHeadersOfImagesTakenInAndTriesAFailedOneOnce() throws Exception {
+        SavedImageRepository repository = new SavedImageRepository(TestLibraryServices.database());
+        Path own = tempDir.resolve("start-images");
+        List<Path> imports = new CopyOnWriteArrayList<>();
+        SavedImageService service = new SavedImageService(repository, own, new LibraryEvents()) {
+            @Override
+            ImageImport.Imported takeIn(Path stored) throws IOException {
+                imports.add(stored);
+                return super.takeIn(stored);
+            }
+        };
+        Path rotated = TestImages.rotatedJpeg(tempDir.resolve("start-rotated.jpg"), 30, 10);
+        SavedImage logo = service.save(image("start-logo.png", Color.PINK, 16, 16), "Start Logo", null, null)
+                .image();
+        SavedImage photo = service.save(rotated, "Start Photo", null, null).image();
+
+        service.start();
+        assertEquals(List.of(), imports, "images taken in already: only their headers are read");
+
+        /*  A stored WebP is taken in once  */
+        Path webpFile = Files.write(own.resolve("start.webp"), Base64.getDecoder().decode(WEBP_LOSSY));
+        SavedImage webp = new SavedImage(UUID.randomUUID().toString(), "Start WebP", "start.webp", 1, 1,
+                SavedImageService.sha256(webpFile), null, null, false, LocalDateTime.now(), null);
+        assertTrue(repository.insert(webp));
+        assertEquals(1, service.normalizeStored());
+        assertTrue(service.find(webp.id()).file().endsWith(".jpg"));
+        service.start();
+        assertEquals(1, imports.size(), "taken in once");
+
+        /*  A rotated copy of the photo becomes the file of the photo: tried once, then listed and passed over  */
+        Path copy = Files.copy(rotated, own.resolve("rotated-copy.jpg"));
+        SavedImage twin = new SavedImage(UUID.randomUUID().toString(), "Start Twin", "rotated-copy.jpg", 30, 10,
+                SavedImageService.sha256(copy), null, null, false, LocalDateTime.now(), null);
+        assertTrue(repository.insert(twin));
+        assertEquals(0, service.normalizeStored());
+        assertEquals(2, imports.size());
+        Path list = own.resolve(SavedImageService.SKIPPED);
+        assertEquals(List.of(twin.sha256()), Files.readAllLines(list));
+        service.start();
+        assertEquals(2, imports.size(), "not tried again");
+        assertEquals("rotated-copy.jpg", service.find(twin.id()).file(), "it stays as it is");
+
+        /*  A hash without saved image leaves the list, and the list goes with its last hash  */
+        Files.write(list, List.of(twin.sha256(), "0".repeat(64)));
+        service.start();
+        assertEquals(List.of(twin.sha256()), Files.readAllLines(list));
+        for (SavedImage image : List.of(logo, photo, webp, twin)) {
+            assertTrue(service.moveToTrash(image.id()));
+            assertTrue(service.deletePermanently(image.id()), "the trash stays as the other tests expect it");
+        }
+        service.start();
+        assertFalse(Files.exists(list));
+        assertEquals(2, imports.size());
     }
 }

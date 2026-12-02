@@ -19,7 +19,7 @@ public class ImageImportException extends IOException {
         UNREADABLE,
         /** The image has more than {@link ImageImport#MAX_PIXELS} pixels or the file more than 100 MB. */
         TOO_LARGE,
-        /** An HEIC or AVIF, for which this system has no converter. */
+        /** An HEIC or AVIF, for which this system has no converter or its converter no decoder. */
         CODEC_MISSING
     }
 
