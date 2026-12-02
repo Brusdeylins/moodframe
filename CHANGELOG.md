@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 2.1.7 (2026-12-01)
+## 2.1.7 (2026-12-02)
 
 ### IMPROVEMENT
 - Images: every place that takes an image (attachments by file, drag and drop, clipboard, the edit pencil and
