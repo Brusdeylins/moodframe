@@ -2,7 +2,9 @@ package art.moodframe.ui.component;
 
 import art.moodframe.model.AttachedImage;
 import art.moodframe.model.GenerationModel;
+import art.moodframe.service.chat.BlockedAttachmentService;
 import art.moodframe.service.chat.ImageAttachmentService;
+import art.moodframe.ui.support.ImageInput;
 import art.moodframe.util.I18nManager;
 import art.moodframe.util.TestImages;
 import javafx.application.Platform;
@@ -13,8 +15,11 @@ import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.DragEvent;
+import javafx.scene.input.Dragboard;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.input.TransferMode;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,6 +29,7 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -40,10 +46,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * The attached images move up when one goes, off-screen: removing the first image leaves no empty slot before the
  * others, a smaller limit drops only the images behind it, and a saved image keeps its name and bookmark as it moves.
+ * While an image is taken in, its slot shows the progress circle and the panel takes no further image.
  */
 class MultiImageAttachmentPanelTest {
 
@@ -223,6 +232,164 @@ class MultiImageAttachmentPanelTest {
             panel.dispose();
             return null;
         });
+    }
+
+    /**
+     * While an image is taken in, the panel is busy at once and its slot shows the progress circle after the show
+     * delay; a paste meanwhile starts no import. Once the image is ready it shows and the panel is idle; a failing
+     * replacement leaves the old image, takes the circle away and shows the message.
+     */
+    @Test
+    void aRunningImportShowsTheCircleAndTakesNoFurtherImage() throws Exception {
+        BlockedAttachmentService service = new BlockedAttachmentService();
+        List<String> messages = new CopyOnWriteArrayList<>();
+        MultiImageAttachmentPanel panel = blockedPanel(service, messages);
+        File one = image("busy-one.png", Color.RED);
+        File two = image("busy-two.png", Color.GREEN);
+
+        onFx(() -> panel.attachImageToSlot(0, one));
+        assertTrue(onFx(panel::isBusy), "busy at once, also before the circle shows");
+        assertFalse(onFx(() -> panel.imageSlots.get(0).showsBusyCircle()), "no circle before the show delay");
+        waitUntil(() -> onFx(() -> panel.imageSlots.get(0).showsBusyCircle()));
+        assertTrue(onFx(() -> pasteButton(panel).isDisabled()), "the paste button waits");
+
+        /*  a paste meanwhile starts no import  */
+        onFx(() -> {
+            ClipboardContent content = new ClipboardContent();
+            content.putFiles(List.of(two));
+            Clipboard.getSystemClipboard().setContent(content);
+            panel.pasteFromClipboard();
+            return null;
+        });
+
+        /*  a click (the file chooser) and a drop on a slot do nothing, the drag over is not accepted  */
+        Dragboard board = mock(Dragboard.class);
+        when(board.hasFiles()).thenReturn(true);
+        when(board.getFiles()).thenReturn(List.of(two));
+        when(board.getTransferModes()).thenReturn(Set.of(TransferMode.COPY));
+        Node area = onFx(() -> panel.imageSlots.get(0).getChildren().get(1));
+        DragEvent over = new DragEvent(DragEvent.DRAG_OVER, board, 0, 0, 0, 0, TransferMode.COPY, null, null, null);
+        onFx(() -> {
+            Event.fireEvent(area, new MouseEvent(MouseEvent.MOUSE_CLICKED, 0, 0, 0, 0, MouseButton.PRIMARY, 1, false,
+                    false, false, false, true, false, false, false, false, true, null));
+            Event.fireEvent(area, over);
+            Event.fireEvent(area, new DragEvent(DragEvent.DRAG_DROPPED, board, 0, 0, 0, 0, TransferMode.COPY, null,
+                    null, null));
+            return null;
+        });
+        assertEquals(null, over.getAcceptedTransferMode(), "the drag over shows no accept");
+        Thread.sleep(200);
+        assertEquals(1, service.started(), "only the first image is taken in");
+
+        service.ready(0);
+        waitUntil(() -> onFx(() -> !panel.isBusy() && panel.getAttachmentCount() == 1));
+        assertEquals(List.of(one), onFx(() -> files(panel)));
+        waitUntil(() -> onFx(() -> !panel.imageSlots.get(0).showsBusyCircle()));
+
+        /*  a failing replacement: the old image stays, dimmed meanwhile  */
+        onFx(() -> panel.attachImageToSlot(0, two));
+        assertTrue(onFx(() -> panel.imageSlots.get(0).isLoading()));
+        service.fail(1, new IOException("unreadable"));
+        waitUntil(() -> onFx(() -> !panel.isBusy()) && messages.size() == 1);
+        assertEquals(ImageInput.message(new IOException("unreadable")), messages.get(0));
+        assertEquals(List.of(one), onFx(() -> files(panel)), "the slot stays as it was");
+        waitUntil(() -> onFx(() -> !panel.imageSlots.get(0).showsBusyCircle()));
+        onFx(() -> {
+            Clipboard.getSystemClipboard().clear();
+            panel.dispose();
+            return null;
+        });
+    }
+
+    /** A model switch drops the running import: busy ends at once and the image does not land, also at a lower limit. */
+    @Test
+    void aModelSwitchDropsTheRunningImport() throws Exception {
+        BlockedAttachmentService service = new BlockedAttachmentService();
+        MultiImageAttachmentPanel panel = blockedPanel(service, new CopyOnWriteArrayList<>());
+        File one = image("drop-one.png", Color.RED);
+        File two = image("drop-two.png", Color.GREEN);
+
+        /*  all attachments cleared, as by a provider that takes no images  */
+        CompletableFuture<Boolean> cleared = onFx(() -> panel.attachImageToSlot(0, one));
+        onFx(() -> {
+            panel.clearAllAttachments();
+            return null;
+        });
+        assertFalse(onFx(panel::isBusy), "busy ends at once");
+        assertFalse(onFx(() -> panel.imageSlots.get(0).isLoading()), "the circle goes");
+        service.ready(0);
+        assertFalse(cleared.get(20, TimeUnit.SECONDS), "the dropped image does not land");
+        assertEquals(0, (int) onFx(panel::getAttachmentCount));
+
+        /*  a lower limit, which the image taken in no longer fits  */
+        CompletableFuture<Boolean> first = onFx(() -> panel.attachSavedImage(one, null));
+        service.ready(1);
+        assertTrue(first.get(20, TimeUnit.SECONDS));
+        CompletableFuture<Boolean> second = onFx(() -> panel.attachSavedImage(two, null));
+        assertTrue(onFx(panel::isBusy));
+        onFx(() -> {
+            panel.setMaxImages(1);
+            return null;
+        });
+        assertFalse(onFx(panel::isBusy), "busy ends at once");
+        service.ready(2);
+        assertFalse(second.get(20, TimeUnit.SECONDS), "the image above the limit does not land");
+        assertEquals(List.of(one), onFx(() -> files(panel)));
+        onFx(() -> {
+            panel.dispose();
+            return null;
+        });
+    }
+
+    /** Removing another image meanwhile keeps the import, which lands in its own slot, wherever that is then. */
+    @Test
+    void anImportLandsInItsOwnSlotWhenAnotherGoes() throws Exception {
+        BlockedAttachmentService service = new BlockedAttachmentService();
+        MultiImageAttachmentPanel panel = blockedPanel(service, new CopyOnWriteArrayList<>());
+        File one = image("own-one.png", Color.RED);
+        File two = image("own-two.png", Color.GREEN);
+        File three = image("own-three.png", Color.BLUE);
+        for (File file : List.of(one, two)) {
+            CompletableFuture<Boolean> attached = onFx(() -> panel.attachSavedImage(file, null));
+            service.ready(service.started() - 1);
+            assertTrue(attached.get(20, TimeUnit.SECONDS));
+        }
+
+        CompletableFuture<Boolean> third = onFx(() -> panel.attachSavedImage(three, null));
+        onFx(() -> {
+            panel.removeSlot(panel.imageSlots.get(0));
+            return null;
+        });
+        assertTrue(onFx(panel::isBusy), "removing another image keeps the import");
+        service.ready(2);
+        assertTrue(third.get(20, TimeUnit.SECONDS));
+        assertEquals(List.of(two, three), onFx(() -> files(panel)));
+        assertEquals(2, (int) onFx(() -> panel.imageSlots.size()), "no empty slot is left behind");
+        onFx(() -> {
+            panel.dispose();
+            return null;
+        });
+    }
+
+    /*  a panel for FLUX.2 (8 images) whose imports wait for the test, with its error messages  */
+    private static MultiImageAttachmentPanel blockedPanel(BlockedAttachmentService service, List<String> messages)
+            throws Exception {
+        MultiImageAttachmentPanel panel = onFx(() -> {
+            MultiImageAttachmentPanel created = new MultiImageAttachmentPanel();
+            created.setAttachmentService(service);
+            created.setOnError(messages::add);
+            created.setCurrentModel(GenerationModel.FLUX2_PRO);
+            return created;
+        });
+        waitUntil(() -> onFx(() -> panel.maxImages.get() == GenerationModel.FLUX2_PRO.getMaxInputImages()));
+        return panel;
+    }
+
+    private static Button pasteButton(MultiImageAttachmentPanel panel) {
+        return panel.lookupAll(".button").stream().map(Button.class::cast)
+                .filter((Button button) -> button.getGraphic() instanceof FontIcon icon
+                        && "mdi2c-clipboard-arrow-down-outline".equals(icon.getIconLiteral()))
+                .findFirst().orElseThrow();
     }
 
     /*  puts text on the clipboard and moves the mouse to the panel, which checks the text  */

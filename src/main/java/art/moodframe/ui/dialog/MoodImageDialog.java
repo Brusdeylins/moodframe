@@ -9,11 +9,14 @@ import art.moodframe.service.brainstorm.MoodAnalysisService;
 import art.moodframe.service.prompt.CameraPromptBuilder;
 import art.moodframe.ui.component.ColorBox;
 import art.moodframe.ui.component.DialogButtons;
+import art.moodframe.ui.support.BusyCircle;
 import art.moodframe.ui.support.DiskWorker;
 import art.moodframe.ui.support.ImageInput;
 import art.moodframe.util.I18nManager;
 import art.moodframe.util.ImageImport;
 import javafx.application.Platform;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -47,6 +50,7 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +74,9 @@ import java.util.function.Consumer;
  * <p>Each row shows "None", an entry of the list or a new block from the image with an editable name; the checkbox
  * adopts the block, a new one into the list of the user. A field locked in the main window is not adopted. Without a
  * language model only the colors come from the image, and the dialog says so.</p>
+ *
+ * <p>While an image is taken in, the image field shows the progress circle and takes no further image, and "Apply"
+ * waits until the new image is analyzed; closing the dialog drops the import.</p>
  *
  * @since 2.0.0
  */
@@ -118,6 +125,10 @@ public class MoodImageDialog extends Stage {
     /*  the file image decoded in the background, null while none is loading  */
     private Image loading;
 
+    /*  whether an image is taken in, from the given file until its image shows or fails; the circle shows it  */
+    private final BooleanProperty importing = new SimpleBooleanProperty();
+    private final BusyCircle busyCircle;
+
     /**
      * Creates the dialog.
      *
@@ -151,22 +162,25 @@ public class MoodImageDialog extends Stage {
                 + "-fx-border-color: -color-border-muted; -fx-border-width: 1px; -fx-border-style: dashed; "
                 + "-fx-border-radius: 4px; -fx-cursor: hand;");
         imageField.setOnDragOver((DragEvent event) -> {
-            if (event.getDragboard().hasFiles() || event.getDragboard().hasImage())
+            if (!importing.get() && (event.getDragboard().hasFiles() || event.getDragboard().hasImage()))
                 event.acceptTransferModes(TransferMode.COPY);
             event.consume();
         });
         imageField.setOnDragDropped((DragEvent event) -> {
             Dragboard board = event.getDragboard();
-            event.setDropCompleted(board.hasFiles() && !board.getFiles().isEmpty() ? loadFile(board.getFiles().get(0))
-                    : board.hasImage() && takePixels(board.getImage()));
+            event.setDropCompleted(!importing.get() && (board.hasFiles() && !board.getFiles().isEmpty()
+                    ? loadFile(board.getFiles().get(0)) : board.hasImage() && takePixels(board.getImage())));
             event.consume();
         });
         imageField.setOnMouseClicked((event) -> chooseFile());
+        busyCircle = new BusyCircle(imageField);
 
         Button pasteButton = new Button(I18nManager.getText("mood.image.paste"), icon("mdi2c-clipboard-arrow-down-outline"));
         pasteButton.setOnAction((event) -> paste());
+        pasteButton.disableProperty().bind(importing);
         Button fileButton = new Button(I18nManager.getText("mood.image.file"), icon("mdi2f-folder-open-outline"));
         fileButton.setOnAction((event) -> chooseFile());
+        fileButton.disableProperty().bind(importing);
         HBox imageActions = new HBox(6.0, pasteButton, fileButton);
 
         progress.setMaxSize(16.0, 16.0);
@@ -219,6 +233,14 @@ public class MoodImageDialog extends Stage {
         setMinWidth(420);
         setMinHeight(480);
 
+        /*  Closing drops a running import: its late result is discarded with its files  */
+        addEventHandler(WindowEvent.WINDOW_HIDDEN, (WindowEvent event) -> {
+            loadCount++;
+            loading = null;
+            importing.set(false);
+            busyCircle.clear();
+        });
+
         if (owner != null) {
             setX(owner.getX() + (owner.getWidth() - DIALOG_WIDTH) / 2);
             setY(owner.getY() + Math.max(0, (owner.getHeight() - DIALOG_HEIGHT) / 2));
@@ -235,6 +257,8 @@ public class MoodImageDialog extends Stage {
     }
 
     private void chooseFile() {
+        if (importing.get())
+            return;
         File file = ImageInput.chooser().showOpenDialog(this);
         if (file != null)
             loadFile(file);
@@ -242,6 +266,8 @@ public class MoodImageDialog extends Stage {
 
     /** Takes the image of the clipboard: a copied file first, then the pixels, then an SVG. */
     private void paste() {
+        if (importing.get())
+            return;
         switch (ImageInput.clip(Clipboard.getSystemClipboard())) {
             case ImageInput.Clip.OfFile file -> loadFile(file.file());
             case ImageInput.Clip.OfPixels pixels -> takePixels(pixels.image());
@@ -261,9 +287,15 @@ public class MoodImageDialog extends Stage {
         return load(() -> ImageImport.normalize(file.toPath()));
     }
 
-    /*  takes in an image on a worker; a load or pixels given meanwhile win, a failure shows in the status line  */
+    /*  takes in an image on a worker; a load or pixels given meanwhile win, a failure shows in the status line.
+        Meanwhile the empty image field shows the circle  */
     boolean load(Callable<ImageImport.Imported> intake) {
         int run = ++loadCount;
+        importing.set(true);
+        imageView.setVisible(false);
+        placeholder.setVisible(false);
+        applyButton.setDisable(true);
+        busyCircle.start();
         CompletableFuture.supplyAsync(() -> {
             try {
                 return intake.call();
@@ -279,6 +311,7 @@ public class MoodImageDialog extends Stage {
                     }
                     else if (failure != null) {
                         logger.warn("Cannot take in the image for its mood: {}", failure.getMessage());
+                        endImport();
                         statusLabel.setText(ImageInput.message(failure));
                     }
                     else
@@ -295,6 +328,7 @@ public class MoodImageDialog extends Stage {
             DiskWorker.get().execute(imported::discard);
             if (loading == image) {
                 loading = null;
+                endImport();
                 takeImage(image);
             }
         };
@@ -315,7 +349,28 @@ public class MoodImageDialog extends Stage {
     /*  shows pixels given at once, e.g. pasted, which replace a file still being taken in  */
     boolean takePixels(Image image) {
         loadCount++;
+        if (importing.get())
+            endImport();
         return takeImage(image);
+    }
+
+    /*  ends the import: the circle goes and the image field shows what it showed before, until a new image shows  */
+    private void endImport() {
+        importing.set(false);
+        busyCircle.stop();
+        imageView.setVisible(true);
+        placeholder.setVisible(imageView.getImage() == null);
+        applyButton.setDisable(imageView.getImage() == null || progress.isVisible());
+    }
+
+    /** @return whether an image is taken in; for the tests */
+    boolean isImporting() {
+        return importing.get();
+    }
+
+    /** @return whether the progress circle shows in the image field; for the tests */
+    boolean showsBusyCircle() {
+        return busyCircle.isShowing();
     }
 
     /** Shows an image and analyzes it; false if it cannot be read. */
@@ -343,7 +398,7 @@ public class MoodImageDialog extends Stage {
                     if (run != analysisCount)
                         return;
                     progress.setVisible(false);
-                    applyButton.setDisable(false);
+                    applyButton.setDisable(importing.get());
                     if (error != null) {
                         logger.error("Image analysis failed", error);
                         statusLabel.setText(I18nManager.getText("mood.image.unreadable"));

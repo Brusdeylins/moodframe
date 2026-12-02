@@ -29,6 +29,7 @@ import art.moodframe.repository.SavedImageRepository;
 import art.moodframe.service.brainstorm.BrainstormService;
 import art.moodframe.service.brainstorm.MoodAnalysisService;
 import art.moodframe.service.brainstorm.TestBrainstorm;
+import art.moodframe.service.chat.BlockedAttachmentService;
 import art.moodframe.service.chat.ChatFileService;
 import art.moodframe.service.chat.ChatHistoryService;
 import art.moodframe.service.chat.ChatLibrary;
@@ -62,7 +63,9 @@ import art.moodframe.service.trash.TrashManager;
 import art.moodframe.ui.brainstorm.BrainstormDialog;
 import art.moodframe.ui.cell.ChatListCell;
 import art.moodframe.ui.cell.MoodGroupListCell;
+import art.moodframe.ui.component.SavedImageChoice;
 import art.moodframe.ui.entry.ChatEntryCard;
+import art.moodframe.ui.support.ImageInput;
 import art.moodframe.ui.entry.ImagePreviewOverlay;
 import art.moodframe.ui.component.InPlaceEditableLabel;
 import art.moodframe.ui.component.MultiImageAttachmentPanel;
@@ -112,6 +115,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.nio.file.Files;
@@ -1286,6 +1290,107 @@ class MainWindowFlowsTest {
                 && controller.generationPanel().hasAttachment());
         assertEquals(image, controller.generationPanel().attachedImage());
         onFxThread(panel::clearAllAttachments);
+    }
+
+    /**
+     * While an attached image is taken in, the slot shows the progress circle and the window takes no further image
+     * and sends nothing: paste and "Saved" wait, the edit pencil and "Reuse" attach nothing, the send button is
+     * disabled and Shift+Enter sends nothing. Once the image is ready (shrunk to the limit of the provider) all is
+     * enabled again; after a failure the circle goes, the message shows and all is enabled, too.
+     */
+    @Test
+    void aRunningImportBlocksFurtherImagesAndSending() throws Exception {
+        Chat chat = createChat("Busy");
+        open(chat);
+        chooseGemini();
+        ChatEntry old = addEntry(chat, "an old prompt", FLUX, 7L, 1);
+        MultiImageAttachmentPanel panel = controller.generationPanel().attachmentPanel();
+        BlockedAttachmentService blocked = new BlockedAttachmentService();
+        onFxThread(() -> panel.setAttachmentService(blocked));
+        File first = image("busy.png");
+        File other = image("busy-other.png");
+        onFxThread(() -> prompt().setText("a lighthouse"));
+        assertFalse(sendButton().isDisabled(), "the prompt can be sent");
+
+        onFxThread(() -> panel.attachImageToSlot(0, first));
+        assertTrue(onFx(panel::isBusy));
+        assertTrue(sendButton().isDisabled(), "nothing is sent meanwhile");
+        waitUntil("the circle shows in the slot", () -> panel.lookup(".progress-indicator") != null);
+        assertTrue(onFx(() -> savedChoice(panel).isDisabled()), "\"Saved\" waits");
+        assertTrue(onFx(() -> buttons(panel, "mdi2c-clipboard-arrow-down-outline").get(0).isDisabled()),
+                "paste waits");
+
+        onFxThread(() -> {
+            controller.editImage(other.getPath());
+            controller.reuseEntry(old, ChatEntryCard.Reuse.ALL);
+            Event.fireEvent(prompt(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, true, false, false,
+                    false));
+        });
+        assertEquals(1, blocked.started(), "the edit pencil and \"Reuse\" attach nothing");
+        assertEquals("a lighthouse", onFx(() -> prompt().getText()), "\"Reuse\" takes over nothing");
+        assertEquals(0, generations.get(), "Shift+Enter sends nothing");
+
+        blocked.ready(0);
+        waitUntil("the image is attached", () -> panel.getAttachmentCount() == 1 && !panel.isBusy());
+        assertFalse(sendButton().isDisabled(), "the prompt can be sent again");
+        assertFalse(onFx(() -> savedChoice(panel).isDisabled()));
+        waitUntil("the circle is gone", () -> panel.lookup(".progress-indicator") == null);
+
+        /*  a failing replacement by the edit pencil  */
+        IOException failure = new IOException("unreadable");
+        onFxThread(() -> {
+            controller.editImage(other.getPath());
+            prompt().setText("the lighthouse at night");
+        });
+        assertTrue(onFx(panel::isBusy));
+        assertTrue(sendButton().isDisabled(), "the edit of the image is not sent meanwhile");
+        blocked.fail(1, failure);
+        waitUntil("the failure shows", () -> I18nManager.getText("status.error.failure", ImageInput.message(failure))
+                .equals(status().getText()));
+        assertFalse(onFx(panel::isBusy));
+        assertFalse(sendButton().isDisabled());
+        assertEquals(first, controller.generationPanel().attachedImage(), "the slot stays as it was");
+        waitUntil("the circle is gone", () -> panel.lookup(".progress-indicator") == null);
+        onFxThread(panel::clearAllAttachments);
+    }
+
+    /**
+     * "Adopt" of several saved images (the call the brainstorm makes) is one busy span: the window stays busy from the
+     * first until the last image is ready.
+     */
+    @Test
+    void aChainOfSavedImagesStaysBusyUntilItsLastImage() throws Exception {
+        Path png = Files.createTempFile("saved", ".png");
+        Files.write(png, Base64.getDecoder().decode(testImage));
+        SavedImage logo = savedImages.save(png, "ACME Logo", "the company logo", null).image();
+        Path blue = Files.createTempFile("saved", ".png");
+        java.awt.image.BufferedImage pixels = new java.awt.image.BufferedImage(4, 4,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        pixels.setRGB(0, 0, 0x0000FF);
+        javax.imageio.ImageIO.write(pixels, "png", blue.toFile());
+        SavedImage wordMark = savedImages.save(blue, "Word Mark", "the name in letters", null).image();
+        Chat chat = createChat("Chain");
+        open(chat);
+        chooseGemini();
+        MultiImageAttachmentPanel panel = controller.generationPanel().attachmentPanel();
+        BlockedAttachmentService blocked = new BlockedAttachmentService();
+        onFxThread(() -> panel.setAttachmentService(blocked));
+
+        onFxThread(() -> controller.generationPanel().attachSavedImages(List.of(logo.id(), wordMark.id())));
+        assertTrue(onFx(panel::isBusy));
+        blocked.ready(0);
+        waitUntil("the second image is taken in", () -> blocked.started() == 2);
+        assertEquals(1, (int) onFx(panel::getAttachmentCount));
+        assertTrue(onFx(panel::isBusy), "busy until the last image");
+        blocked.ready(1);
+        waitUntil("both images are attached", () -> panel.getAttachmentCount() == 2 && !panel.isBusy());
+        onFxThread(panel::clearAllAttachments);
+    }
+
+    /*  the choice "Saved" over the squares  */
+    private static SavedImageChoice savedChoice(MultiImageAttachmentPanel panel) {
+        return panel.lookupAll(".button").stream().filter(SavedImageChoice.class::isInstance)
+                .map(SavedImageChoice.class::cast).findFirst().orElseThrow();
     }
 
     private File image(String name) throws Exception {

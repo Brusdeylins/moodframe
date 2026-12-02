@@ -1,6 +1,7 @@
 package art.moodframe.ui.component;
 
 import art.moodframe.model.AttachedImage;
+import art.moodframe.ui.support.BusyCircle;
 import art.moodframe.ui.support.ImageInput;
 import art.moodframe.util.I18nManager;
 import art.moodframe.util.ImageFormat;
@@ -36,6 +37,7 @@ import java.io.File;
  *   <li>Remove button as overlay, only visible on hover when image present, beside the bookmark that saves the
  *       image in the library</li>
  *   <li>A saved image shows its name as a chip</li>
+ *   <li>While an image is taken in, the progress circle over the placeholder or the dimmed old image</li>
  *   <li>No separate upload button or info label</li>
  * </ul>
  */
@@ -58,6 +60,10 @@ class ImageSlot extends VBox {
     private Button saveButton;
     private FontIcon saveIcon;
     private Label savedChip;
+    private BusyCircle busyCircle;
+
+    /*  whether an image is taken in for the slot  */
+    private boolean loading;
 
     ImageSlot(MultiImageAttachmentPanel panel) {
         this.panel = panel;
@@ -110,9 +116,9 @@ class ImageSlot extends VBox {
                 "-fx-border-radius: 4px; " +
                 "-fx-cursor: hand;");
 
-        // Make entire container clickable for upload
+        // Make entire container clickable for upload, unless an image is taken in
         previewContainer.setOnMouseClicked(e -> {
-            if (!hasImage()) {
+            if (!hasImage() && !panel.isBusy()) {
                 openFileChooser();
             }
         });
@@ -206,10 +212,11 @@ class ImageSlot extends VBox {
         StackPane.setMargin(savedChip, new Insets(4));
 
         previewContainer.getChildren().addAll(placeholder, imageView, savedChip, removeBar);
+        busyCircle = new BusyCircle(previewContainer);
 
-        // Hover effect: show remove button only when image present (but not during drag)
+        // Hover effect: show remove button only when image present (but not during drag or while it is replaced)
         previewContainer.setOnMouseEntered(e -> {
-            if (hasImage() && !isDragging) {
+            if (hasImage() && !isDragging && !loading) {
                 removeButton.setVisible(true);
             }
         });
@@ -233,8 +240,9 @@ class ImageSlot extends VBox {
         previewContainer.setOnDragExited(this::handleDragExited);
     }
 
+    /*  while an image is taken in, the slots take no further image  */
     private void handleDragOver(DragEvent event) {
-        if (ImageInput.dropped(event.getDragboard()) != null)
+        if (!panel.isBusy() && ImageInput.dropped(event.getDragboard()) != null)
             event.acceptTransferModes(TransferMode.COPY);
         event.consume();
     }
@@ -243,7 +251,7 @@ class ImageSlot extends VBox {
         isDragging = true;
         removeButton.setVisible(false);
 
-        if (event.getDragboard().hasFiles()) {
+        if (event.getDragboard().hasFiles() && !panel.isBusy()) {
             if (ImageInput.dropped(event.getDragboard()) != null)
                 previewContainer.getStyleClass().add("drag-over-valid");
             else
@@ -262,7 +270,7 @@ class ImageSlot extends VBox {
         Dragboard db = event.getDragboard();
         boolean success = false;
 
-        if (db.hasFiles()) {
+        if (db.hasFiles() && !panel.isBusy()) {
 
             /*  only the name is checked here; the content decides when the image is taken in  */
             File imageFile = ImageInput.dropped(db);
@@ -319,6 +327,33 @@ class ImageSlot extends VBox {
 
     boolean hasImage() {
         return attachment != null;
+    }
+
+    /**
+     * Shows that an image is taken in for the slot: the progress circle over the placeholder, or over the old image,
+     * dimmed, which it replaces.
+     *
+     * @param loading whether an image is taken in
+     */
+    void setLoading(boolean loading) {
+        this.loading = loading;
+        imageView.setOpacity(loading ? 0.4 : 1.0);
+        if (loading) {
+            removeButton.setVisible(false);
+            busyCircle.start();
+        }
+        else
+            busyCircle.stop();
+    }
+
+    /** @return whether an image is taken in for the slot */
+    boolean isLoading() {
+        return loading;
+    }
+
+    /** @return whether the progress circle shows; for the tests */
+    boolean showsBusyCircle() {
+        return busyCircle.isShowing();
     }
 
     /** @return the attached image, null for an empty slot */
@@ -421,6 +456,8 @@ class ImageSlot extends VBox {
     }
 
     void dispose() {
+        loading = false;
+        busyCircle.clear();
         imageView.setImage(null);
         attachment = null;
     }

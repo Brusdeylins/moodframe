@@ -14,6 +14,8 @@ import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.geometry.Insets;
@@ -54,6 +56,8 @@ import java.util.function.Function;
  *   <li>Upload and remove controls per image</li>
  *   <li>"+" button to add more slots</li>
  *   <li>Saved images of the library: the bookmark of a slot saves its image, a saved image shows its name</li>
+ *   <li>While an image is taken in, the panel is busy: its slot shows the progress circle and the panel takes no
+ *       further image</li>
  * </ul>
  *
  * @since 1.5.0 - FLUX.2 Multi-Image Support
@@ -70,6 +74,11 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
     private List<AttachedImage> held = List.of();
     final IntegerProperty maxImages = new SimpleIntegerProperty(DEFAULT_MAX_IMAGES);
     private final ObjectProperty<GenerationModel> currentModel = new SimpleObjectProperty<>();
+
+    /*  busy while an image is taken in (the open spans in running); dropping the imports starts a new epoch  */
+    private final ReadOnlyBooleanWrapper busy = new ReadOnlyBooleanWrapper();
+    private int running;
+    private int epoch;
 
     // UI components
     VBox slotsContainer;
@@ -183,6 +192,66 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
         addSubscription(Subscription.of(currentModel, (obs, oldVal, newVal) -> {
             Platform.runLater(() -> updateMaxImagesForModel(newVal));
         }));
+        addSubscription(Subscription.of(busy, (obs, wasBusy, isBusy) -> updatePasteButtonState()));
+    }
+
+    /**
+     * A span of the busy state, e.g. the import of one image or a chain of saved images. A model switch that clears
+     * or reduces the attachments drops it, and its end is then void.
+     */
+    public final class Span {
+
+        private final int startEpoch = epoch;
+        private boolean ended;
+
+        private Span() {
+        }
+
+        /** @return whether the span was dropped, so its result is to be discarded */
+        public boolean dropped() {
+            return startEpoch != epoch;
+        }
+
+        /** Ends the span; the panel is idle again once no span is open. */
+        public void end() {
+            if (ended || dropped())
+                return;
+            ended = true;
+            busy.set(--running > 0);
+        }
+    }
+
+    /**
+     * Opens a span of the busy state: until it ends, the panel takes no further image from the user.
+     *
+     * @return the span
+     */
+    public Span enterBusy() {
+        running++;
+        busy.set(true);
+        return new Span();
+    }
+
+    /** @return whether an image is taken in, so no further one is taken and nothing is sent */
+    public boolean isBusy() {
+        return busy.get();
+    }
+
+    /** @return the busy state, see {@link #isBusy()} */
+    public ReadOnlyBooleanProperty busyProperty() {
+        return busy.getReadOnlyProperty();
+    }
+
+    /*  drops the running imports: their results are discarded, their circles go and the panel is idle  */
+    private void dropImports() {
+        if (!isBusy())
+            return;
+        epoch++;
+        running = 0;
+        busy.set(false);
+        for (ImageSlot slot : imageSlots)
+            if (slot.isLoading())
+                slot.setLoading(false);
     }
 
     /**
@@ -224,6 +293,11 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
             removeLastEmptySlot();
         }
 
+        /*  An import whose image no longer fits the limit is dropped  */
+        boolean loadsNewImage = imageSlots.stream().anyMatch((ImageSlot slot) -> slot.isLoading() && !slot.hasImage());
+        if (loadsNewImage && getAttachmentCount() >= newMax)
+            dropImports();
+
         updateAddButtonVisibility();
     }
 
@@ -262,6 +336,8 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
 
         ImageSlot lastSlot = imageSlots.get(imageSlots.size() - 1);
         if (!lastSlot.hasImage()) {
+            if (lastSlot.isLoading())
+                dropImports();
             imageSlots.remove(lastSlot);
             slotsContainer.getChildren().remove(lastSlot);
             lastSlot.dispose();
@@ -328,60 +404,90 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
             return CompletableFuture.completedFuture(false);
         }
 
-        /*  Images above the limit of the provider are shrunk by the service; async to keep the UI responsive  */
+        /*  Images above the limit of the provider are shrunk by the service, async to keep the UI responsive; the
+            import keeps the panel busy and lands in its slot, wherever that is then, or is discarded once the slot
+            went or the import was dropped  */
+        ImageSlot slot = imageSlots.get(slotIndex);
+        Span span = enterBusy();
+        slot.setLoading(true);
         CompletableFuture<Boolean> attached = new CompletableFuture<>();
         attachmentService.createAttachmentAsync(imageFile, getCurrentMaxFileSize())
-            .thenAccept(attachment -> Platform.runLater(() -> {
-                boolean valid = attachment != null && attachment.isValid();
-                if (valid) {
+            .whenComplete((AttachedImage attachment, Throwable failure) -> Platform.runLater(() -> {
+                boolean current = !span.dropped() && imageSlots.contains(slot);
+                boolean valid = failure == null && attachment != null && attachment.isValid();
+                if (!span.dropped())
+                    slot.setLoading(false);
+                if (failure != null) {
+                    logger.error("Failed to attach image: {}", failure.getMessage(), failure);
+                    if (current)
+                        report(ImageInput.message(failure));
+                }
+                else if (valid && current) {
                     attachment.setSavedImageId(savedImageId);
                     attachment.setTemporary(attachment.isTemporary() || temporary);
-                    setImageAtSlot(slotIndex, attachment);
+                    setImageAtSlot(imageSlots.indexOf(slot), attachment);
                 }
-                attached.complete(valid);
-            }))
-            .exceptionally(e -> {
-                logger.error("Failed to attach image: {}", e.getMessage(), e);
-                String message = ImageInput.message(e);
-                Platform.runLater(() -> {
-                    if (onError != null)
-                        onError.accept(message);
-                    attached.complete(false);
-                });
-                return null;
-            });
+                else if (attachment != null)
+                    DiskWorker.get().execute(() -> attachmentService.discard(attachment));
+                span.end();
+                attached.complete(valid && current);
+            }));
         return attached;
     }
 
     /**
-     * Enables the paste button only if the system clipboard holds an image, an image file or an SVG, also as text.
+     * Enables the paste button only if the system clipboard holds an image, an image file or an SVG, also as text, and
+     * no image is taken in.
      */
     private void updatePasteButtonState() {
-        pasteButton.setDisable(!ImageInput.holdsImage(Clipboard.getSystemClipboard()));
+        pasteButton.setDisable(isBusy() || !ImageInput.holdsImage(Clipboard.getSystemClipboard()));
     }
 
     /**
      * Attaches the image currently on the system clipboard, if any: a copied file, the pixels or an SVG, taken in on a
      * worker (see {@link ImageInput#paste}). A pasted image is compared with the attached images on a worker, then
-     * attached on the JavaFX thread again; only a file MoodFrame wrote for the paste is ever deleted.
+     * attached on the JavaFX thread again; only a file MoodFrame wrote for the paste is ever deleted. The panel is
+     * busy from the start, and the first empty slot shows the progress circle while the clipboard is read.
      */
     void pasteFromClipboard() {
+        if (isBusy())
+            return;
+        Span span = enterBusy();
+        ImageSlot target = imageSlots.stream().filter((ImageSlot slot) -> !slot.hasImage()).findFirst().orElse(null);
+        if (target != null)
+            target.setLoading(true);
+        Runnable done = () -> {
+            if (target != null && !span.dropped())
+                target.setLoading(false);
+            span.end();
+        };
         List<File> attached = getAttachedImages().stream().map(AttachedImage::getImageFile)
                 .filter(java.util.Objects::nonNull).toList();
         ImageInput.paste(Clipboard.getSystemClipboard()).whenComplete((ImageInput.Pasted pasted, Throwable error) -> {
             if (error != null) {
                 logger.error("Failed to paste image from clipboard: {}", error.getMessage(), error);
-                report(ImageInput.message(error));
+                Platform.runLater(() -> {
+                    report(ImageInput.message(error));
+                    done.run();
+                });
             }
             else if (pasted == null)
-                report(I18nManager.getText("attachment.paste.empty"));
+                Platform.runLater(() -> {
+                    report(I18nManager.getText("attachment.paste.empty"));
+                    done.run();
+                });
             else
                 CompletableFuture.supplyAsync(() -> isAttached(pasted, attached), DiskWorker.get())
                         .whenComplete((Boolean duplicate, Throwable failure) -> Platform.runLater(() -> {
-                            if (Boolean.TRUE.equals(duplicate))
+                            if (span.dropped())
+                                DiskWorker.get().execute(pasted::discard);
+                            else if (Boolean.TRUE.equals(duplicate))
                                 report(I18nManager.getText("attachment.paste.duplicate"));
-                            else
-                                attachPasted(pasted);
+                            else {
+                                attachPasted(pasted).thenRun(done);
+                                return;
+                            }
+                            done.run();
                         }));
         });
     }
@@ -410,19 +516,20 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
     }
 
     /*  Attaches a pasted image, always appended: into the first empty slot, else a new slot; a file MoodFrame wrote
-        for the paste goes if it is not attached  */
-    private void attachPasted(ImageInput.Pasted pasted) {
+        for the paste goes if it is not attached. Completes on the JavaFX thread  */
+    private CompletableFuture<Boolean> attachPasted(ImageInput.Pasted pasted) {
         int slotIndex = freeSlot();
         if (slotIndex < 0) {
             DiskWorker.get().execute(pasted::discard);
             if (onError != null)
                 onError.accept(I18nManager.getText("attachment.max.reached", maxImages.get()));
-            return;
+            return CompletableFuture.completedFuture(false);
         }
-        attachImageToSlot(slotIndex, pasted.file().toFile(), null, pasted.temporary())
-                .thenAccept((Boolean attached) -> {
+        return attachImageToSlot(slotIndex, pasted.file().toFile(), null, pasted.temporary())
+                .thenApply((Boolean attached) -> {
                     if (!attached)
                         DiskWorker.get().execute(pasted::discard);
+                    return attached;
                 });
     }
 
@@ -590,6 +697,7 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
      * Clears all attached images.
      */
     public void clearAllAttachments() {
+        dropImports();
         attachedImages.clear();
         for (ImageSlot slot : imageSlots) {
             slot.clearAttachment();

@@ -13,6 +13,7 @@ import art.moodframe.service.provider.ProviderRegistry;
 import art.moodframe.ui.dialog.TrashWindow;
 import art.moodframe.ui.support.StatusSink;
 import art.moodframe.util.I18nManager;
+import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -556,6 +557,16 @@ public class GenerationPanelController {
      */
     public boolean attach(File imageFile) {
         return attachments.attach(imageFile);
+    }
+
+    /** @return whether an attached image is taken in, so no further one is attached and nothing is sent */
+    public boolean isAttaching() {
+        return attachments.isBusy();
+    }
+
+    /** @return whether an attached image is taken in, see {@link #isAttaching()}; after {@code init} */
+    public ReadOnlyBooleanProperty attachingProperty() {
+        return attachments.busyProperty();
     }
 
     /**

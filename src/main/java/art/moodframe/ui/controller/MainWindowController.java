@@ -246,6 +246,9 @@ public class MainWindowController implements I18nChangeListener {
                 moodFramePanelController.resolutionProperty(), statusBarController, generationListener());
         services.findService(SavedImageService.class).ifPresent((SavedImageService savedImages) ->
                 generationPanelController.useSavedImages(savedImages, worker, trash));
+
+        /*  the send button waits while an attached image is taken in; set imperatively, so no binding  */
+        generationPanelController.attachingProperty().addListener((obs, wasAttaching, attaching) -> updateUIState());
         moodFramePanelController.init(new MoodFramePanelController.Services(config, blockService, colorService,
                 moodService, services.getService(FrameService.class), services.getService(FavoriteService.class),
                 services.getService(MoodAnalysisService.class), trash), worker,
@@ -610,8 +613,8 @@ public class MainWindowController implements I18nChangeListener {
 
     /**
      * Updates what depends on the state of the window: the count of the final prompt against the limit of the model,
-     * the send button (text within the limit, a key for the provider of the model, a chat, a model) and the fields,
-     * which need a key, a chat and a model to choose.
+     * the send button (text within the limit, a key for the provider of the model, a chat, a model, no attached image
+     * being taken in) and the fields, which need a key, a chat and a model to choose.
      */
     private void updateUIState() {
         if (!ready)
@@ -628,7 +631,8 @@ public class MainWindowController implements I18nChangeListener {
         boolean hasApiKey = generationPanelController.hasApiKeyForSelectedModel();
         boolean hasChat = librarySidebarController.hasActiveChat();
         boolean hasModel = generationPanelController.modelItem() != null;
-        inputBar.setSendEnabled(hasValidText && hasApiKey && hasChat && hasModel);
+        inputBar.setSendEnabled(hasValidText && hasApiKey && hasChat && hasModel
+                && !generationPanelController.isAttaching());
 
         /*  "New chat" needs a key of any provider, the fields a key for the chosen model and a chat  */
         boolean enableInput = hasApiKey && hasChat && generationPanelController.hasModels();
@@ -751,8 +755,10 @@ public class MainWindowController implements I18nChangeListener {
                     blockService, colorService, moodService, frameService, favoriteService, null),
                     moodFramePanelController.selection());
             Stage ownerStage = (Stage) mainBorderPane.getScene().getWindow();
-            new BrainstormDialog(ownerStage, config, brainstormService, brainstormContext,
-                    generationPanelController.modelItem(), groups, this::applyBrainstormResult).show();
+            BrainstormDialog dialog = new BrainstormDialog(ownerStage, config, brainstormService, brainstormContext,
+                    generationPanelController.modelItem(), groups, this::applyBrainstormResult);
+            dialog.setAdoptBlocked(generationPanelController::isAttaching);
+            dialog.show();
         } catch (Exception e) {
             logger.error("Failed to open brainstorm dialog", e);
         }
@@ -796,6 +802,10 @@ public class MainWindowController implements I18nChangeListener {
      */
     void reuseEntry(ChatEntry entry, ChatEntryCard.Reuse part) {
         boolean all = part == ChatEntryCard.Reuse.ALL;
+
+        /*  while an attached image is taken in, "Reuse" with its saved images and model does nothing  */
+        if (all && generationPanelController.isAttaching())
+            return;
         if (all || part == ChatEntryCard.Reuse.PROMPT)
             inputBar.setPrompt(entry.getUserPrompt());
         int missing = all ? generationPanelController.reuse(entry) : 0;
@@ -812,12 +822,12 @@ public class MainWindowController implements I18nChangeListener {
     /**
      * Edits an image, the edit pencil of the cards, the grid and the full view: attaches it and unfolds Generation like
      * a click on its title; an image that is not attached changes no group. The prompt is cleared for the
-     * instructions of the edit.
+     * instructions of the edit. While an attached image is taken in, it does nothing.
      *
      * @param filePath the file of the image
      */
     void editImage(String filePath) {
-        if (filePath == null || filePath.isEmpty())
+        if (filePath == null || filePath.isEmpty() || generationPanelController.isAttaching())
             return;
         File imageFile = new File(filePath);
         if (!imageFile.exists())

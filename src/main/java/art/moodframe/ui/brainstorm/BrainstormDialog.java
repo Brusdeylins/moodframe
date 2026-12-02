@@ -31,6 +31,7 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -92,6 +93,9 @@ public class BrainstormDialog extends Stage {
     private final BrainstormContext context;
     private final Consumer<Result> onAdopt;
     private final BrainstormWorker worker;
+
+    /*  true while "Adopt" does nothing, e.g. while an attached image of the main window is taken in  */
+    private BooleanSupplier adoptBlocked = () -> false;
 
     /** The state of every chat of the history that was touched, by session id. */
     private final Map<String, BrainstormChat> chats = new HashMap<>();
@@ -288,6 +292,8 @@ public class BrainstormDialog extends Stage {
 
         @Override
         public void adopted(Result result) {
+            if (adoptBlocked.getAsBoolean())
+                return;
 
             /*  The AI reads it with the next message: another image asked for then starts a new round; it is stored
                 on the queue of the session  */
@@ -296,6 +302,15 @@ public class BrainstormDialog extends Stage {
             onAdopt.accept(result);
             close();
         }
+    }
+
+    /**
+     * Lets "Adopt" do nothing while the main window takes no further image, as adopting may attach saved images.
+     *
+     * @param adoptBlocked true while "Adopt" does nothing
+     */
+    public void setAdoptBlocked(BooleanSupplier adoptBlocked) {
+        this.adoptBlocked = adoptBlocked;
     }
 
     /** Shows the title of the shown chat as listed (the AI or the user may have renamed it), for a new chat its own. */

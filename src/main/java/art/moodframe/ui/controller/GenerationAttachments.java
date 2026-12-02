@@ -13,6 +13,7 @@ import art.moodframe.ui.dialog.TrashWindow;
 import art.moodframe.ui.support.StatusSink;
 import art.moodframe.util.I18nManager;
 import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.scene.control.Button;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.VBox;
@@ -40,6 +41,8 @@ import java.util.function.Supplier;
  *
  * <p>The saved images of the library: the choice "Saved" over the squares attaches them, the bookmark of a square saves
  * its image, the cog opens the window of the saved images.</p>
+ *
+ * <p>While an image is taken in, the panel is busy: no further image is attached and nothing is sent.</p>
  */
 final class GenerationAttachments {
 
@@ -162,13 +165,24 @@ final class GenerationAttachments {
             multiImagePanel.setCurrentModel(model);
     }
 
+    /** @return whether an image is taken in, so no further one is attached and nothing is sent */
+    boolean isBusy() {
+        return multiImagePanel != null && multiImagePanel.isBusy();
+    }
+
+    /** @return the busy state of the panel, see {@link #isBusy()}; after the set-up */
+    ReadOnlyBooleanProperty busyProperty() {
+        return multiImagePanel.busyProperty();
+    }
+
     /**
-     * Removes all attached images, as a switch to a model that cannot take them does.
+     * Removes all attached images, as a switch to a model that cannot take them does, and drops an image being taken
+     * in.
      *
-     * @return whether there were images to remove
+     * @return whether there were images to remove or an image was taken in
      */
     boolean clearAll() {
-        if (multiImagePanel == null || !multiImagePanel.hasAttachments())
+        if (multiImagePanel == null || !multiImagePanel.hasAttachments() && !multiImagePanel.isBusy())
             return false;
         multiImagePanel.clearAllAttachments();
         attachedImageFile = null;
@@ -329,6 +343,9 @@ final class GenerationAttachments {
         manageSavedButton = new Button(null, cog);
         manageSavedButton.getStyleClass().addAll("icon-button", "panel-group-action");
         manageSavedButton.setOnAction((event) -> openManageDialog());
+
+        /*  While an image is taken in, the choice is disabled completely, also for unticking  */
+        savedImageChoice.disableProperty().bind(multiImagePanel.busyProperty());
         multiImagePanel.addHeaderActions(savedImageChoice, manageSavedButton);
         multiImagePanel.setSavedImageNames(savedNames::get);
         multiImagePanel.setOnSaveImage(this::saveAttached);
@@ -368,7 +385,9 @@ final class GenerationAttachments {
 
     /**
      * Attaches the saved images of a reused entry again, those not attached yet, one after the other; their files are
-     * kept in the library, so they come back when the file first attached is gone.
+     * kept in the library, so they come back when the file first attached is gone. The chain is one busy span, from
+     * the first image until the last one is ready or failed; a failing image tells so and the next one follows, a
+     * model switch that drops the import ends the chain.
      *
      * @param ids the ids of the saved images of the entry
      * @return how many of them are no longer in use
@@ -378,14 +397,22 @@ final class GenerationAttachments {
             return 0;
         int missing = 0;
         List<String> attached = savedImageIds();
-        CompletableFuture<Boolean> chain = CompletableFuture.completedFuture(true);
+        List<SavedImage> pending = new ArrayList<>();
         for (String id : ids) {
             SavedImage image = savedImages.find(id);
             if (image == null)
                 missing++;
             else if (!attached.contains(id))
-                chain = chain.thenCompose((Boolean done) -> attachSaved(image));
+                pending.add(image);
         }
+        if (pending.isEmpty())
+            return missing;
+        MultiImageAttachmentPanel.Span span = multiImagePanel.enterBusy();
+        CompletableFuture<Boolean> chain = CompletableFuture.completedFuture(true);
+        for (SavedImage image : pending)
+            chain = chain.thenCompose((Boolean done) -> span.dropped() ? CompletableFuture.completedFuture(false)
+                    : attachSaved(image));
+        chain.whenComplete((Boolean done, Throwable failure) -> span.end());
         return missing;
     }
 
@@ -444,7 +471,7 @@ final class GenerationAttachments {
             return;
         }
         manageDialog = new SavedImageManageDialog(window(), savedImageStore, (SavedImage image) -> {
-            if (!savedImageIds().contains(image.id()))
+            if (!isBusy() && !savedImageIds().contains(image.id()))
                 attachSaved(image);
         }, trash);
         manageDialog.setOnHidden((event) -> manageDialog = null);

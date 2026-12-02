@@ -9,6 +9,7 @@ import art.moodframe.util.I18nManager;
 import art.moodframe.util.ImageImport;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
+import javafx.scene.Node;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -34,7 +35,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Builds the dialog on the JavaFX thread without showing it and adopts what it found in an image. */
+/**
+ * Builds the dialog on the JavaFX thread without showing it and adopts what it found in an image; while an image is
+ * taken in, the dialog takes no further one.
+ */
 class MoodImageDialogTest {
 
     @TempDir
@@ -147,5 +151,77 @@ class MoodImageDialogTest {
         assertSame(pixels, onFx(() -> ((ScrollPane) dialog.getScene().getRoot().lookup(".scroll-pane")).getContent()
                 .lookupAll("ImageView").stream().map(ImageView.class::cast).map(ImageView::getImage)
                 .filter(Objects::nonNull).findFirst().orElse(null)), "the pasted pixels stay");
+    }
+
+    /**
+     * While a file is taken in, the empty image field shows the circle, choosing and pasting wait and "Apply" waits
+     * until the new image is analyzed; closing the dialog meanwhile leaves nothing running and drops the late file.
+     */
+    @Test
+    void aSlowImportShowsTheCircleAndTakesNoFurtherImage() throws Exception {
+        BrainstormContext context = new BrainstormContext(List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), "", List.of(), Set.of(), List.of(), List.of());
+        MoodAnalysisService service = new MoodAnalysisService(null, null, ConfigMocks.config());
+        MoodImageDialog dialog = onFx(() -> new MoodImageDialog(null, service, context, imageFile, (result) -> { }));
+        Button apply = onFx(() -> (Button) dialog.getScene().lookup(".accent"));
+        waitFor(() -> !onFx(apply::isDisabled));
+
+        CountDownLatch release = new CountDownLatch(1);
+        onFx(() -> dialog.load(() -> {
+            assertTrue(release.await(20, TimeUnit.SECONDS));
+            return ImageImport.normalize(imageFile.toPath());
+        }));
+        assertTrue(onFx(dialog::isImporting));
+        assertTrue(onFx(apply::isDisabled), "Apply waits from the start of the import");
+        assertTrue(onFx(() -> imageButtons(dialog).size() == 2
+                && imageButtons(dialog).stream().allMatch(Button::isDisabled)), "choosing and pasting wait");
+        assertFalse(onFx(() -> content(dialog).lookup("ImageView").isVisible()), "the old image gives way");
+        waitFor(() -> onFx(dialog::showsBusyCircle));
+
+        release.countDown();
+        waitFor(() -> !onFx(dialog::isImporting) && !onFx(apply::isDisabled));
+        assertTrue(onFx(() -> content(dialog).lookup("ImageView").isVisible()), "the new image shows");
+        assertFalse(onFx(() -> imageButtons(dialog).stream().anyMatch(Button::isDisabled)));
+        waitFor(() -> !onFx(dialog::showsBusyCircle));
+
+        /*  closing meanwhile: nothing runs on, the late file goes  */
+        onFx(() -> {
+            dialog.show();
+            return null;
+        });
+        CountDownLatch late = new CountDownLatch(1);
+        AtomicReference<Path> lateFile = new AtomicReference<>();
+        onFx(() -> dialog.load(() -> {
+            assertTrue(late.await(20, TimeUnit.SECONDS));
+            ImageImport.Imported imported = ImageImport.normalize(new BufferedImage(30, 30,
+                    BufferedImage.TYPE_INT_RGB), "closed");
+            lateFile.set(imported.file());
+            return imported;
+        }));
+        onFx(() -> {
+            dialog.close();
+            return null;
+        });
+        assertFalse(onFx(dialog::isImporting), "closing ends the import");
+        assertFalse(onFx(dialog::showsBusyCircle));
+        late.countDown();
+        waitFor(() -> lateFile.get() != null && !Files.exists(lateFile.get()));
+    }
+
+    private static Node content(MoodImageDialog dialog) {
+        return ((ScrollPane) dialog.getScene().getRoot().lookup(".scroll-pane")).getContent();
+    }
+
+    /*  the buttons that paste and choose an image  */
+    private static List<Button> imageButtons(MoodImageDialog dialog) {
+        List<String> texts = List.of(I18nManager.getText("mood.image.paste"), I18nManager.getText("mood.image.file"));
+        return content(dialog).lookupAll(".button").stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter((Button button) -> texts.contains(button.getText())).toList();
+    }
+
+    private static void waitFor(Callable<Boolean> condition) throws Exception {
+        for (int i = 0; i < 400 && !condition.call(); i++)
+            Thread.sleep(50);
+        assertTrue(condition.call(), "the condition did not hold in time");
     }
 }

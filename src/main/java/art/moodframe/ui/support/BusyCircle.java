@@ -1,0 +1,93 @@
+package art.moodframe.ui.support;
+
+import javafx.animation.Animation;
+import javafx.animation.PauseTransition;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.layout.StackPane;
+import javafx.util.Duration;
+
+/**
+ * The progress circle in the middle of an area while an image is taken in: the plain indeterminate circle of the
+ * connection test in the settings, 16 px, drawn by the theme in its accent color. It appears only once the import
+ * takes longer than {@link #SHOW_DELAY_MILLIS} and then stays at least {@link #MIN_SHOW_MILLIS}, so it never flashes.
+ * While idle it is not in the scene, as a hidden indeterminate circle can keep animating (JDK-8151166).
+ */
+public final class BusyCircle {
+
+    /** How long an import runs before the circle appears. */
+    static final long SHOW_DELAY_MILLIS = 300;
+
+    /** How long a circle that appeared stays at least. */
+    static final long MIN_SHOW_MILLIS = 500;
+
+    private static final double SIZE = 16.0;
+
+    private final StackPane area;
+    private final PauseTransition delay = new PauseTransition(Duration.millis(SHOW_DELAY_MILLIS));
+    private final PauseTransition minimum = new PauseTransition(Duration.millis(MIN_SHOW_MILLIS));
+
+    /*  the circle in the area, null while none is shown; whether the busy span still runs  */
+    private ProgressIndicator circle;
+    private boolean running;
+
+    /**
+     * Takes the area the circle is centered in.
+     *
+     * @param area the area, e.g. the square of an attached image
+     */
+    public BusyCircle(StackPane area) {
+        this.area = area;
+        delay.setOnFinished((event) -> show());
+        minimum.setOnFinished((event) -> {
+            if (!running)
+                hide();
+        });
+    }
+
+    /** Starts the busy span; a span already running goes on. */
+    public void start() {
+        if (running)
+            return;
+        running = true;
+        if (circle == null)
+            delay.playFromStart();
+    }
+
+    /** Ends the busy span: the circle goes, once it was shown long enough. */
+    public void stop() {
+        running = false;
+        delay.stop();
+        if (circle != null && minimum.getStatus() != Animation.Status.RUNNING)
+            hide();
+    }
+
+    /** Ends the busy span and removes the circle at once, e.g. when the area goes. */
+    public void clear() {
+        running = false;
+        delay.stop();
+        minimum.stop();
+        hide();
+    }
+
+    /** @return whether the circle is shown */
+    public boolean isShowing() {
+        return circle != null;
+    }
+
+    private void show() {
+        circle = new ProgressIndicator();
+        circle.setMaxSize(SIZE, SIZE);
+        circle.setPrefSize(SIZE, SIZE);
+        circle.setMinSize(SIZE, SIZE);
+        circle.setMouseTransparent(true);
+        area.getChildren().add(circle);
+        minimum.playFromStart();
+    }
+
+    private void hide() {
+        if (circle == null)
+            return;
+        area.getChildren().remove(circle);
+        circle = null;
+    }
+}
