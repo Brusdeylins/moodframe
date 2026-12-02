@@ -309,10 +309,10 @@ class SavedImageServiceTest {
 
         service.start();
         assertEquals(2, imports.size());
-        assertEquals(Stream.of(note.sha256(), damaged.sha256()).sorted().toList(),
-                Files.readAllLines(own.resolve(SavedImageService.SKIPPED)), "no image format and a damaged image");
+        assertEquals(List.of(note.sha256()), Files.readAllLines(own.resolve(SavedImageService.SKIPPED)),
+                "no image format; a damaged image may be a locked one");
         service.start();
-        assertEquals(2, imports.size(), "not tried again");
+        assertEquals(3, imports.size(), "only the damaged image is tried again");
         for (SavedImage image : List.of(note, damaged)) {
             assertTrue(service.moveToTrash(image.id()));
             assertTrue(service.deletePermanently(image.id()), "the trash stays as the other tests expect it");

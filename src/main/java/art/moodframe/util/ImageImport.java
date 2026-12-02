@@ -212,7 +212,7 @@ public final class ImageImport {
             throw e;
         }
         catch (IIOException | EOFException | RuntimeException e) {
-            /*  The decoder fails on the content: refused for good  */
+            /*  The decoder fails, mostly on the content; UNREADABLE is never refused for good, see permanent()  */
             throw new ImageImportException(Reason.UNREADABLE, name, e);
         }
         catch (IOException e) {

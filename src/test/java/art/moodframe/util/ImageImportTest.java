@@ -299,7 +299,7 @@ class ImageImportTest {
         ImageImportException damaged = assertThrows(ImageImportException.class, () -> ImageImport.normalize(
                 TestImages.damagedWebp(dir.resolve("damaged.webp"))));
         assertEquals(Reason.UNREADABLE, damaged.reason());
-        assertTrue(damaged.permanent(), "the decoder fails on the content");
+        assertFalse(damaged.permanent(), "a damaged file cannot be told from a locked one");
 
         /*  A converter that cannot write its result, or no converter at all, may pass at a later try  */
         Path heic = bytes("IMG_0004.HEIC", Base64.getEncoder().encodeToString(heifHead("heic")));

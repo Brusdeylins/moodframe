@@ -63,14 +63,15 @@ public class ImageImportException extends IOException {
     }
 
     /**
-     * Tells whether the import refuses the content for good, so trying again gives the same. A failure of the system,
-     * e.g. a full temp folder or a converter timeout, is not, nor is {@link Reason#CODEC_MISSING}: the user may install
-     * the codec.
+     * Tells whether the import refuses the content for good, so trying again gives the same: only
+     * {@link Reason#UNSUPPORTED} and {@link Reason#TOO_LARGE}, both decided from the first bytes and the header.
+     * {@link Reason#UNREADABLE} is not, as a locked file or a failing converter cannot be told from a damaged one, nor
+     * is {@link Reason#CODEC_MISSING}: the user may install the codec.
      *
      * @return true if the content itself is refused
      */
     public boolean permanent() {
-        return permanent && reason != Reason.CODEC_MISSING;
+        return permanent && (reason == Reason.UNSUPPORTED || reason == Reason.TOO_LARGE);
     }
 
     @Override
