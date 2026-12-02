@@ -25,18 +25,32 @@ public class ImageImportException extends IOException {
 
     private final Reason reason;
     private final String fileName;
+    private final boolean permanent;
 
     /**
-     * Creates the exception.
+     * Creates the exception for an image refused for good, see {@link #permanent()}.
      *
      * @param reason   why the image cannot be taken in
      * @param fileName the name of the file, for the message
      * @param cause    the failure behind it, null for none
      */
     public ImageImportException(Reason reason, String fileName, Throwable cause) {
+        this(reason, fileName, cause, true);
+    }
+
+    /**
+     * Creates the exception.
+     *
+     * @param reason    why the image cannot be taken in
+     * @param fileName  the name of the file, for the message
+     * @param cause     the failure behind it, null for none
+     * @param permanent false for a failure of the system that a later try may pass, e.g. a converter timeout
+     */
+    public ImageImportException(Reason reason, String fileName, Throwable cause, boolean permanent) {
         super(reason.name(), cause);
         this.reason = reason;
         this.fileName = fileName;
+        this.permanent = permanent;
     }
 
     /**
@@ -46,6 +60,17 @@ public class ImageImportException extends IOException {
      */
     public Reason reason() {
         return reason;
+    }
+
+    /**
+     * Tells whether the import refuses the content for good, so trying again gives the same. A failure of the system,
+     * e.g. a full temp folder or a converter timeout, is not, nor is {@link Reason#CODEC_MISSING}: the user may install
+     * the codec.
+     *
+     * @return true if the content itself is refused
+     */
+    public boolean permanent() {
+        return permanent && reason != Reason.CODEC_MISSING;
     }
 
     @Override

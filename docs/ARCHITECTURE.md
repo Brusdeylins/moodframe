@@ -189,9 +189,9 @@ itself needs no JavaFX: the `ChatLibrary` changes these models on the calling th
   JavaFX thread: an attachment on the pool of `ImageAttachmentService`, a saved image on the worker of the window,
   the clipboard and "Mood from image" on `DiskWorker`; the startup thread takes in the stored saved images again
   that the import changes (`SavedImageService.start()`): a file taken in already costs a look at its header
-  (`ImageImport.isTakenIn`, the same rule as the import), and a file the import refuses or whose result another saved
-  image has already is listed by its SHA-256 in `.import-skipped` in the folder of the saved images and not tried
-  again; a hash no saved image has any longer leaves the list. A file the import or a paste wrote lives in
+  (`ImageImport.isTakenIn`, the same rule as the import), and a file the import refuses for good or whose result
+  another saved image has already is listed by its SHA-256 in `.import-skipped` in the folder of the saved images and
+  not tried again; a hash no saved image has any longer leaves the list. A file the import or a paste wrote lives in
   `<tmp>/moodframe-import` only while something needs it (an attachment until its slot lets go, a saved image until
   the library holds its copy, an MCP reference until it is encoded); `ImageImport.discard` never deletes a file of
   the user, and `sweep` at startup removes what a crash left behind.

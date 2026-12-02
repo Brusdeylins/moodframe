@@ -22,6 +22,7 @@ import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
 import java.awt.image.WritableRaster;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -280,13 +281,38 @@ class ImageImportTest {
                 new ProcessBuilder("sh", "-c", "echo 'Unsupported codec'; exit 1"), output, Duration.ofSeconds(10),
                 (String printed) -> printed.contains("codec") ? Reason.CODEC_MISSING : Reason.UNREADABLE, source))
                 .reason(), "the reason by what the program printed");
-        assertEquals(Reason.UNREADABLE, assertThrows(ImageImportException.class, () -> ImageImport.run(
+        ImageImportException timeout = assertThrows(ImageImportException.class, () -> ImageImport.run(
                 new ProcessBuilder("sleep", "10"), output, Duration.ofMillis(200),
-                (String printed) -> Reason.CODEC_MISSING, source)).reason(), "a timeout");
+                (String printed) -> Reason.CODEC_MISSING, source));
+        assertEquals(Reason.UNREADABLE, timeout.reason(), "a timeout");
+        assertFalse(timeout.permanent(), "a timeout may pass at a later try");
         assertFalse(Files.exists(dir.resolve("out.png.log")));
         assertEquals(Reason.UNREADABLE, assertThrows(ImageImportException.class, () -> ImageImport.run(
                 new ProcessBuilder("true"), output, Duration.ofSeconds(10), (String printed) -> Reason.UNREADABLE,
                 source)).reason(), "no output");
+    }
+
+    @Test
+    void onlyContentRefusedForGoodIsPermanent() throws Exception {
+        assertTrue(assertThrows(ImageImportException.class, () -> ImageImport.normalize(text("words.png",
+                "no image either"))).permanent(), "no image format");
+        ImageImportException damaged = assertThrows(ImageImportException.class, () -> ImageImport.normalize(
+                TestImages.damagedWebp(dir.resolve("damaged.webp"))));
+        assertEquals(Reason.UNREADABLE, damaged.reason());
+        assertTrue(damaged.permanent(), "the decoder fails on the content");
+
+        /*  A converter that cannot write its result, or no converter at all, may pass at a later try  */
+        Path heic = bytes("IMG_0004.HEIC", Base64.getEncoder().encodeToString(heifHead("heic")));
+        ImageImport.useConverter(Optional.of((Path source, ImageFormat format, Path png) -> {
+            throw new IOException("No space left on device");
+        }));
+        ImageImportException failed = assertThrows(ImageImportException.class, () -> ImageImport.normalize(heic));
+        assertEquals(Reason.UNREADABLE, failed.reason(), "the reason the user sees stays");
+        assertFalse(failed.permanent());
+        ImageImport.useConverter(Optional.empty());
+        ImageImportException missing = assertThrows(ImageImportException.class, () -> ImageImport.normalize(heic));
+        assertEquals(Reason.CODEC_MISSING, missing.reason());
+        assertFalse(missing.permanent(), "the user may install the codec");
     }
 
     @Test

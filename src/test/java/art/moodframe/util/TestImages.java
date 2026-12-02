@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.Set;
@@ -91,6 +92,17 @@ public final class TestImages {
             writer.dispose();
         }
         return file;
+    }
+
+    /**
+     * Writes a damaged WebP: the lossless one cut off in its image data, so its reader fails with an EOFException.
+     *
+     * @param file the file
+     * @return the file
+     * @throws IOException if it cannot be written
+     */
+    public static Path damagedWebp(Path file) throws IOException {
+        return Files.write(file, Arrays.copyOf(Base64.getDecoder().decode(WEBP_LOSSLESS), 26));
     }
 
     /**

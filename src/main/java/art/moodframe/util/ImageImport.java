@@ -17,6 +17,7 @@ import com.github.weisj.jsvg.view.ViewBox;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.imageio.IIOException;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -33,6 +34,7 @@ import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -209,8 +211,13 @@ public final class ImageImport {
         catch (ImageImportException e) {
             throw e;
         }
-        catch (IOException | RuntimeException e) {
+        catch (IIOException | EOFException | RuntimeException e) {
+            /*  The decoder fails on the content: refused for good  */
             throw new ImageImportException(Reason.UNREADABLE, name, e);
+        }
+        catch (IOException e) {
+            /*  Reading or writing failed, e.g. a full temp folder: a later try may pass  */
+            throw new ImageImportException(Reason.UNREADABLE, name, e, false);
         }
     }
 
@@ -367,7 +374,7 @@ public final class ImageImport {
                 reader.dispose();
             }
         }
-        throw new ImageImportException(Reason.UNREADABLE, name, new IOException("No reader for CMYK JPEG"));
+        throw new ImageImportException(Reason.UNREADABLE, name, new IOException("No reader for CMYK JPEG"), false);
     }
 
     /*  A GIF, BMP, TIFF or WebP: the first frame or page by its ImageIO reader, upright  */
@@ -465,26 +472,32 @@ public final class ImageImport {
         return write(rgb(image), name, "jpg", source);
     }
 
-    /*  Writes an image as PNG or JPEG 0.92 by the writers of the JDK into a folder of its own  */
+    /*  Writes an image as PNG or JPEG 0.92 by the writers of the JDK into a folder of its own; ImageIO reports a full
+        or unwritable folder as IIOException, rethrown as plain IOException so it does not count as damaged content  */
     private static Imported write(BufferedImage image, String name, String extension, ImageFormat source)
             throws IOException {
         Path file = target(name, extension);
-        if (extension.equals("png")) {
-            if (!ImageIO.write(image, "png", file.toFile()))
-                throw new IOException("No PNG writer");
+        try {
+            if (extension.equals("png")) {
+                if (!ImageIO.write(image, "png", file.toFile()))
+                    throw new IOException("No PNG writer");
+            }
+            else {
+                ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+                ImageWriteParam param = writer.getDefaultWriteParam();
+                param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                param.setCompressionQuality(JPEG_QUALITY);
+                try (ImageOutputStream output = ImageIO.createImageOutputStream(file.toFile())) {
+                    writer.setOutput(output);
+                    writer.write(null, new IIOImage(image, null, null), param);
+                }
+                finally {
+                    writer.dispose();
+                }
+            }
         }
-        else {
-            ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
-            ImageWriteParam param = writer.getDefaultWriteParam();
-            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-            param.setCompressionQuality(JPEG_QUALITY);
-            try (ImageOutputStream output = ImageIO.createImageOutputStream(file.toFile())) {
-                writer.setOutput(output);
-                writer.write(null, new IIOImage(image, null, null), param);
-            }
-            finally {
-                writer.dispose();
-            }
+        catch (IIOException e) {
+            throw new IOException(e.getMessage(), e);
         }
         return new Imported(file, image.getWidth(), image.getHeight(), source, true);
     }
@@ -732,8 +745,8 @@ public final class ImageImport {
      * @param failure the reason of a failing conversion, by what the program printed
      * @param source  the image, for the message
      * @return what the program printed
-     * @throws IOException an {@link ImageImportException}: on a timeout {@link Reason#UNREADABLE}, on an exit code
-     *                     other than 0 or without the output the failure
+     * @throws IOException an {@link ImageImportException}: on a timeout {@link Reason#UNREADABLE}, not permanent, on
+     *                     an exit code other than 0 or without the output the failure
      */
     static String run(ProcessBuilder builder, Path output, Duration timeout, Function<String, Reason> failure,
                       Path source) throws IOException {
@@ -745,7 +758,7 @@ public final class ImageImport {
             if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
                 throw new ImageImportException(Reason.UNREADABLE, name, new IOException("The converter "
-                        + builder.command().get(0) + " took longer than " + timeout.toSeconds() + " s"));
+                        + builder.command().get(0) + " took longer than " + timeout.toSeconds() + " s"), false);
             }
             String printed = new String(Files.readAllBytes(log), Charset.defaultCharset());
             if (process.exitValue() != 0 || !Files.isRegularFile(output) || Files.size(output) == 0)

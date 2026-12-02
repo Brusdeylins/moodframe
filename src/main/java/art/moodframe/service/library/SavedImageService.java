@@ -46,7 +46,7 @@ public class SavedImageService {
 
     private static final Logger logger = LoggerFactory.getLogger(SavedImageService.class);
 
-    /*  The list in the folder of the saved images of the stored files the import cannot take in, by their SHA-256,
+    /*  The list in the folder of the saved images of the stored files the import refuses for good, by their SHA-256,
         one per line, so the start does not try them again  */
     static final String SKIPPED = ".import-skipped";
 
@@ -269,9 +269,10 @@ public class SavedImageService {
      * Takes in again the files of the saved images, in use and in the trash, that normalization changes: a WebP, a
      * photo with an Exif orientation other than 1, a CMYK JPEG. Each gets its new file, size and SHA-256, its old file
      * goes; a file taken in already costs only a look at its header ({@link ImageImport#isTakenIn}), so a second run
-     * changes nothing. A file the import refuses, or whose new file another image has already, stays as it is and is
-     * listed by its SHA-256 in {@value #SKIPPED}, so it is not tried again; a hash no saved image has any longer
-     * leaves that list. Reads and writes files, so it runs off the JavaFX thread.
+     * changes nothing. A file the import refuses for good ({@link ImageImportException#permanent()}), or whose new file
+     * another image has already, stays as it is and is listed by its SHA-256 in {@value #SKIPPED}, so it is not tried
+     * again; a hash no saved image has any longer leaves that list. Reads and writes files, so it runs off the JavaFX
+     * thread.
      *
      * @return the number of images that got a new file
      * @since 2.1.7
@@ -304,14 +305,15 @@ public class SavedImageService {
                     continue;
                 imported = takeIn(stored);
             }
-            catch (ImageImportException e) {
-                logger.warn("Cannot take in the saved image {} again; it stays as it is: {}", image.name(),
-                        e.getMessage());
-                skip.add(image.sha256());
-                continue;
-            }
             catch (IOException e) {
-                logger.warn("Failed to take in the saved image {} again: {}", image.name(), e.getMessage());
+                /*  Only content refused for good is listed; a failure of the system is tried at the next start  */
+                if (e instanceof ImageImportException refused && refused.permanent()) {
+                    logger.warn("Cannot take in the saved image {} again; it stays as it is: {}", image.name(),
+                            e.getMessage());
+                    skip.add(image.sha256());
+                }
+                else
+                    logger.warn("Failed to take in the saved image {} again: {}", image.name(), e.getMessage());
                 continue;
             }
             try {

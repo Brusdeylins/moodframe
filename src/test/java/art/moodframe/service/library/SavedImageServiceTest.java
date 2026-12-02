@@ -7,6 +7,8 @@ import art.moodframe.service.trash.TrashCenter;
 import art.moodframe.service.trash.TrashEntry;
 import art.moodframe.service.trash.TrashGroup;
 import art.moodframe.util.ImageImport;
+import art.moodframe.util.ImageImportException;
+import art.moodframe.util.ImageImportException.Reason;
 import art.moodframe.util.TestImages;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,7 +23,9 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
@@ -71,6 +75,14 @@ class SavedImageServiceTest {
         try (Stream<Path> files = Files.list(folder)) {
             return files.count();
         }
+    }
+
+    /*  a saved image of a file stored as an earlier version left it, before the import took it in  */
+    private static SavedImage stored(SavedImageRepository repository, Path file, String name) throws Exception {
+        SavedImage image = new SavedImage(UUID.randomUUID().toString(), name, file.getFileName().toString(), 1, 1,
+                SavedImageService.sha256(file), null, null, false, LocalDateTime.now(), null);
+        assertTrue(repository.insert(image));
+        return image;
     }
 
     @Test
@@ -276,5 +288,73 @@ class SavedImageServiceTest {
         service.start();
         assertFalse(Files.exists(list));
         assertEquals(2, imports.size());
+    }
+
+    @Test
+    void theStartListsWhatTheImportRefusesForGood() throws Exception {
+        SavedImageRepository repository = new SavedImageRepository(TestLibraryServices.database());
+        Path own = Files.createDirectories(tempDir.resolve("refused-images"));
+        List<Path> imports = new CopyOnWriteArrayList<>();
+        SavedImageService service = new SavedImageService(repository, own, new LibraryEvents()) {
+            @Override
+            ImageImport.Imported takeIn(Path stored) throws IOException {
+                imports.add(stored);
+                return super.takeIn(stored);
+            }
+        };
+        SavedImage note = stored(repository, Files.writeString(own.resolve("refused-note.png"), "no saved image"),
+                "Refused Note");
+        SavedImage damaged = stored(repository, TestImages.damagedWebp(own.resolve("refused-damaged.webp")),
+                "Refused WebP");
+
+        service.start();
+        assertEquals(2, imports.size());
+        assertEquals(Stream.of(note.sha256(), damaged.sha256()).sorted().toList(),
+                Files.readAllLines(own.resolve(SavedImageService.SKIPPED)), "no image format and a damaged image");
+        service.start();
+        assertEquals(2, imports.size(), "not tried again");
+        for (SavedImage image : List.of(note, damaged)) {
+            assertTrue(service.moveToTrash(image.id()));
+            assertTrue(service.deletePermanently(image.id()), "the trash stays as the other tests expect it");
+        }
+    }
+
+    @Test
+    void theStartTriesAgainWhatFailedByTheSystemOrForAMissingCodec() throws Exception {
+        SavedImageRepository repository = new SavedImageRepository(TestLibraryServices.database());
+        Path own = Files.createDirectories(tempDir.resolve("retry-images"));
+        Map<String, ImageImportException> failing = new ConcurrentHashMap<>();
+        SavedImageService service = new SavedImageService(repository, own, new LibraryEvents()) {
+            @Override
+            ImageImport.Imported takeIn(Path stored) throws IOException {
+                ImageImportException failure = failing.remove(stored.getFileName().toString());
+                if (failure != null)
+                    throw failure;
+                return super.takeIn(stored);
+            }
+        };
+        SavedImage slow = stored(repository, TestImages.rotatedJpeg(own.resolve("retry-slow.jpg"), 36, 12),
+                "Retry Slow");
+        SavedImage codec = stored(repository, TestImages.rotatedJpeg(own.resolve("retry-codec.jpg"), 44, 14),
+                "Retry Codec");
+        failing.put("retry-slow.jpg", new ImageImportException(Reason.UNREADABLE, "retry-slow.jpg",
+                new IOException("The converter took longer than 30 s"), false));
+        failing.put("retry-codec.jpg", new ImageImportException(Reason.CODEC_MISSING, "retry-codec.jpg", null));
+
+        service.start();
+        Path list = own.resolve(SavedImageService.SKIPPED);
+        assertFalse(Files.exists(list), "neither is listed");
+        assertEquals("retry-slow.jpg", service.find(slow.id()).file());
+        assertEquals("retry-codec.jpg", service.find(codec.id()).file());
+
+        service.start();
+        for (SavedImage image : List.of(slow, codec)) {
+            SavedImage upright = service.find(image.id());
+            assertFalse(upright.file().equals(image.file()), "taken in at the next start");
+            assertEquals(SavedImageService.sha256(service.fileOf(upright)), upright.sha256());
+            assertTrue(service.moveToTrash(image.id()));
+            assertTrue(service.deletePermanently(image.id()), "the trash stays as the other tests expect it");
+        }
+        assertFalse(Files.exists(list));
     }
 }
