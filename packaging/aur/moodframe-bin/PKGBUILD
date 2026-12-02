@@ -9,16 +9,19 @@ url='https://moodframe.art'
 license=('MIT')
 depends=('alsa-lib' 'at-spi2-core' 'cairo' 'fontconfig' 'freetype2' 'gcc-libs' 'gdk-pixbuf2' 'glib2' 'glibc'
          'gtk3' 'libgl' 'libx11' 'libxext' 'libxi' 'libxrender' 'libxtst' 'libxxf86vm' 'pango' 'zlib')
-optdepends=('ffmpeg4.4: play the video clips (JavaFX needs libavcodec 61 or older)')
+optdepends=('ffmpeg4.4: play the video clips (JavaFX needs libavcodec 61 or older)'
+            'libheif: import HEIC and AVIF photos (heif-convert)')
 provides=('moodframe')
 conflicts=('moodframe')
 options=('!strip' '!debug')
 source=("https://moodframe.art/download/moodframe-${pkgver}-linux-amd64.tar.gz"
         'moodframe.desktop'
-        'LICENSE')
+        'LICENSE'
+        'THIRD-PARTY-NOTICES.md')
 sha256sums=('4b25c2166ecbf0fafb63f5b0e17fbd182c3b20bfdaf746be3c5f9347dd7d665d'
             'cb52ddf8c995bd19dbeef69d2c8f26d57a943633529013dcb9d349db7662e0f2'
-            'ac0a22782f6fb9934adc1327e08b410d298b0229f947ae0d70b5422c2d9fc6f1')
+            'ac0a22782f6fb9934adc1327e08b410d298b0229f947ae0d70b5422c2d9fc6f1'
+            '08660a8da5cc3e2a9773a3b952e0a4f25ddb6645db38cba46de18ee40ff0a4e2')
 
 package() {
     cd "moodframe-${pkgver}"
@@ -31,4 +34,5 @@ package() {
     cp -a share/icons/hicolor "${pkgdir}/usr/share/icons/"
     install -Dm644 "${srcdir}/moodframe.desktop" "${pkgdir}/usr/share/applications/moodframe.desktop"
     install -Dm644 "${srcdir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm644 "${srcdir}/THIRD-PARTY-NOTICES.md" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD-PARTY-NOTICES.md"
 }

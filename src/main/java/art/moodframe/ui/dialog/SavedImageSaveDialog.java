@@ -4,6 +4,7 @@ import art.moodframe.model.SavedImage;
 import art.moodframe.service.library.SavedImageService;
 import art.moodframe.ui.component.DialogButtons;
 import art.moodframe.ui.support.FxI18n;
+import art.moodframe.ui.support.ImageInput;
 import art.moodframe.util.I18nChangeListener;
 import art.moodframe.util.I18nManager;
 import javafx.application.Platform;
@@ -66,8 +67,10 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
      *
      * @param same the saved image in use with the same file, null for none
      * @param info its size, format and file size, e.g. {@code 512 × 512 · PNG · 48 KB}
+     * @param file the file as taken in, a PNG or JPEG, which the dialog shows and saves
+     * @param converted true if the file was converted for it, so it goes once the dialog is done with it
      */
-    public record Inspection(SavedImage same, String info) {
+    public record Inspection(SavedImage same, String info, Path file, boolean converted) {
     }
 
     /** The saved images the dialog writes; every call completes on the JavaFX thread. */
@@ -82,12 +85,19 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
         boolean exists(String name);
 
         /**
-         * Finds the saved image with the same file and the size of the file.
+         * Takes in an image file and finds the saved image with the same file and the size of the file.
          *
-         * @param file the image file
-         * @return completes with what is known of the file
+         * @param file the image file, of any format MoodFrame reads
+         * @return completes with what is known of the file; fails if it cannot be taken in
          */
         CompletableFuture<Inspection> inspect(Path file);
+
+        /**
+         * Deletes the file an inspection converted, once it is saved or no longer needed; a file of the user stays.
+         *
+         * @param inspection the inspection
+         */
+        void discard(Inspection inspection);
 
         /**
          * Saves an image file in the library.
@@ -273,33 +283,45 @@ public class SavedImageSaveDialog extends Dialog<SavedImageSaveDialog.Result> im
      * @param file       the image file
      * @param suggestion the name the dialog suggests for a new image
      * @param onError    shows a failure, e.g. in the status bar
-     * @return completes on the JavaFX thread with the saved image, null if the user cancelled or it failed
+     * @return completes on the JavaFX thread with the saved image, null if the user cancelled or it failed, e.g. as the
+     *         file is no image MoodFrame reads
      */
     public static CompletableFuture<SavedImage> saveFile(Window owner, Store store, Path file, String suggestion,
             Consumer<String> onError) {
-        return store.inspect(file).thenCompose((Inspection inspection) -> {
+        return store.inspect(file).handle((Inspection inspection, Throwable failure) -> {
+            if (failure != null)
+                onError.accept(ImageInput.message(failure));
+            return inspection;
+        }).thenCompose((Inspection inspection) -> {
+            if (inspection == null)
+                return CompletableFuture.completedFuture(null);
             SavedImage same = inspection.same();
             Mode mode = same != null ? Mode.SAVED : Mode.NEW;
-            Result result = new SavedImageSaveDialog(owner, mode, file, inspection.info(),
+            Result result = new SavedImageSaveDialog(owner, mode, inspection.file(), inspection.info(),
                     same != null ? same.name() : suggestion, null, null, store::exists).showAndWait().orElse(null);
+            CompletableFuture<SavedImage> done;
             if (result == null)
-                return CompletableFuture.completedFuture(same);
-            if (same != null)
-                return result.name().equals(same.name()) ? CompletableFuture.completedFuture(same)
+                done = CompletableFuture.completedFuture(same);
+            else if (same != null)
+                done = result.name().equals(same.name()) ? CompletableFuture.completedFuture(same)
                         : store.edit(same, result.name(), same.description() != null ? same.description() : "",
                                 same.instruction() != null ? same.instruction() : "")
-                                .thenApply((Boolean done) -> fail(done ? new SavedImage(same.id(), result.name(),
+                                .thenApply((Boolean edited) -> fail(edited ? new SavedImage(same.id(), result.name(),
                                         same.file(), same.width(), same.height(), same.sha256(), same.description(),
                                         same.instruction(), same.favorite(), same.createdAt(), null) : null, onError));
-            return store.save(file, result.name(), result.description(), result.instruction())
-                    .thenApply((SavedImageService.Saved saved) -> switch (saved.outcome()) {
-                        case SAVED, EXISTS -> saved.image();
-                        case NAME_TAKEN -> {
-                            onError.accept(I18nManager.getText("error.saved.image.taken", result.name()));
-                            yield null;
-                        }
-                        case FAILED -> fail(null, onError);
-                    });
+            else
+                done = store.save(inspection.file(), result.name(), result.description(), result.instruction())
+                        .thenApply((SavedImageService.Saved saved) -> switch (saved.outcome()) {
+                            case SAVED, EXISTS -> saved.image();
+                            case NAME_TAKEN -> {
+                                onError.accept(I18nManager.getText("error.saved.image.taken", result.name()));
+                                yield null;
+                            }
+                            case FAILED -> fail(null, onError);
+                        });
+
+            /*  The library holds a copy now, so a file converted for the dialog goes  */
+            return done.whenComplete((SavedImage image, Throwable failure) -> store.discard(inspection));
         });
     }
 

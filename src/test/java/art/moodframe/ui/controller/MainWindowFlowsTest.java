@@ -1217,7 +1217,13 @@ class MainWindowFlowsTest {
         List<String> all = List.copyOf(controller.generationPanel().modelChoice().getItems());
         MultiImageAttachmentPanel panel = controller.generationPanel().attachmentPanel();
         File first = image("first.png");
-        File second = image("second.png");
+
+        /*  another image: the same one pasted again is refused as attached already  */
+        File second = home.resolve("second.png").toFile();
+        java.awt.image.BufferedImage other = new java.awt.image.BufferedImage(8, 8,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        other.setRGB(1, 1, 0xFF0000);
+        javax.imageio.ImageIO.write(other, "png", second);
 
         onFxThread(() -> panel.attachImageToSlot(0, first));
         waitUntil("the image is attached", () -> panel.getAttachmentCount() == 1

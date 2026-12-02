@@ -81,6 +81,31 @@ public class SavedImageRepository {
     }
 
     /**
+     * Gives an image, in use or in the trash, the file of its content taken in again, e.g. a WebP converted to PNG.
+     *
+     * @param id     the id
+     * @param file   the name of the new file in the folder of the saved images
+     * @param width  its width in pixels
+     * @param height its height in pixels
+     * @param sha256 its SHA-256
+     * @return true if it was changed
+     * @throws SQLException if the database fails, e.g. another image has this SHA-256
+     * @since 2.1.7
+     */
+    public boolean replaceFile(String id, String file, int width, int height, String sha256) throws SQLException {
+        try (Connection conn = database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(
+                     "UPDATE saved_images SET file = ?, width = ?, height = ?, sha256 = ? WHERE id = ?")) {
+            stmt.setString(1, file);
+            stmt.setInt(2, width);
+            stmt.setInt(3, height);
+            stmt.setString(4, sha256);
+            stmt.setString(5, id);
+            return stmt.executeUpdate() > 0;
+        }
+    }
+
+    /**
      * Gives an image in use a new description.
      *
      * @param id          the id

@@ -1,16 +1,13 @@
 package art.moodframe.ui.support;
 
+import art.moodframe.util.Programs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.awt.Desktop;
-import java.io.File;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -115,23 +112,7 @@ public final class SystemOpen {
 
     /*  The executable of a program in a search path like PATH, under Windows with ".exe"  */
     static Path findProgram(String name, String searchPath) {
-        if (searchPath == null)
-            return null;
-        for (String directory : searchPath.split(File.pathSeparator)) {
-            if (directory.isEmpty())
-                continue;
-            for (String file : List.of(name, name + ".exe")) {
-                try {
-                    Path candidate = Path.of(directory, file);
-                    if (Files.isRegularFile(candidate) && Files.isExecutable(candidate))
-                        return candidate;
-                }
-                catch (InvalidPathException e) {
-                    logger.debug("Skipping the PATH entry {}: {}", directory, e.getMessage());
-                }
-            }
-        }
-        return null;
+        return Programs.find(name, searchPath);
     }
 
     private static boolean desktopOpens() {

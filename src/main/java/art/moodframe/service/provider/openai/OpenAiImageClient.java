@@ -5,6 +5,7 @@ import art.moodframe.model.GenerationModel;
 import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.service.provider.GenerationJobInfo;
 import art.moodframe.service.provider.ProviderException;
+import art.moodframe.util.ImageFormat;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.RequestBody;
@@ -151,14 +152,10 @@ final class OpenAiImageClient {
      * Detects the image type from the first bytes.
      *
      * @param bytes the image file content
-     * @return the MIME type: {@code image/png}, {@code image/webp} or {@code image/jpeg}
+     * @return the MIME type, {@code image/jpeg} for an unknown format
      */
     static String mimeType(byte[] bytes) {
-        if (bytes.length > 8 && bytes[0] == (byte) 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')
-            return "image/png";
-        if (bytes.length > 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[8] == 'W' && bytes[9] == 'E')
-            return "image/webp";
-        return "image/jpeg";
+        return ImageFormat.mimeTypeOf(bytes, "image/jpeg");
     }
 
     /**

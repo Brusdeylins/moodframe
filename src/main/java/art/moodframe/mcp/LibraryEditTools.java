@@ -18,11 +18,13 @@ import art.moodframe.service.library.MoodService;
 import art.moodframe.service.library.PromptBlockService;
 import art.moodframe.service.trash.TrashCenter;
 import art.moodframe.service.trash.TrashGroup;
+import art.moodframe.util.ImageFormat;
+import art.moodframe.util.ImageImport;
+import art.moodframe.util.ImageImportException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -132,7 +134,7 @@ class LibraryEditTools {
 
         ObjectNode image = McpTools.JSON.createObjectNode();
         image.set("image", McpTools.string("The ID of an image (see get_entry) or the absolute path of an image "
-                + "file"));
+                + "file (" + ImageFormat.NAMES + ")"));
         tools.add("mood_from_image", "Finds the building blocks of an image like 'Mood from image' in MoodFrame: "
                 + "the palette from its pixels, atmosphere, style, light and camera by the language model of the "
                 + "brainstorm, which costs one request (without one set up, only the palette). Returns per field an "
@@ -330,9 +332,13 @@ class LibraryEditTools {
 
     private McpTools.Result moodFromImage(JsonNode arguments) throws McpTools.ToolException, IOException {
         Path file = ChatTools.imageFile(chats, McpTools.text(arguments, "image"));
-        BufferedImage image = ImageIO.read(file.toFile());
-        if (image == null)
-            throw new McpTools.ToolException("'" + file + "' is no image MoodFrame can read");
+        BufferedImage image;
+        try {
+            image = ImageImport.decode(file);
+        }
+        catch (ImageImportException e) {
+            throw new McpTools.ToolException("'" + file + "' is no image MoodFrame can read: " + e.getMessage());
+        }
 
         BrainstormContext context = new BrainstormContext(blocks.getAll(PromptBlock.Type.STYLE),
                 blocks.getAll(PromptBlock.Type.ATMOSPHERE), blocks.getAll(PromptBlock.Type.LIGHT),

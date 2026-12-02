@@ -11,8 +11,8 @@ import java.nio.file.Path;
 import java.util.Iterator;
 
 /**
- * The pixel size of an image file, read from its header without decoding the image: PNG and JPEG through their
- * ImageIO reader, WebP (the JDK has no reader for it) from its RIFF header.
+ * The pixel size of an image file, read from its header without decoding the image: a WebP from its RIFF header, any
+ * other format through its ImageIO reader.
  *
  * @param width  the width in pixels
  * @param height the height in pixels
@@ -27,10 +27,18 @@ public record ImageSize(int width, int height) {
      * @return the size, null if the file is missing or its header cannot be read
      */
     public static ImageSize read(Path file) {
+        try {
+            ImageSize webp = webp(file);
+            if (webp != null)
+                return webp;
+        }
+        catch (IOException e) {
+            return null;
+        }
         try (ImageInputStream input = ImageIO.createImageInputStream(file.toFile())) {
             Iterator<ImageReader> readers = input != null ? ImageIO.getImageReaders(input) : null;
             if (readers == null || !readers.hasNext())
-                return webp(file);
+                return null;
             ImageReader reader = readers.next();
             try {
                 reader.setInput(input, true, true);
@@ -40,7 +48,7 @@ public record ImageSize(int width, int height) {
                 reader.dispose();
             }
         }
-        catch (IOException e) {
+        catch (IOException | RuntimeException e) {
             return null;
         }
     }

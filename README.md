@@ -58,7 +58,8 @@ Google and BFL are not checked. A compatible gateway takes part as soon as it an
 ## And there's more
 
 - **Combine and edit:** attach up to 10 images (depending on the model) for a collage, a combination or an edit with a
-  new prompt or mood
+  new prompt or mood; PNG, JPEG, WebP, SVG, GIF, TIFF and BMP, and HEIC and AVIF photos through the codec of the
+  system, each standing upright
 - **Saved images:** save a logo, a word mark or a product photo once with a description and attach it again with two
   clicks; "Reuse" attaches it as well. An optional prompt instruction (e.g. "show the lettering in white") goes into
   the prompt for this image only, as `Image <n>: <instruction>` by its position among the attached images

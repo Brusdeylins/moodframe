@@ -40,7 +40,7 @@ the persistence and the main decisions. The `package-info.java` of each package 
 | `repository` | data access with plain JDBC, one repository per aggregate                              |
 | `database`   | SQLite connections, WAL mode, schema migrations                                         |
 | `model`      | domain data classes, records and enums                                                  |
-| `util`       | general helpers without JavaFX: i18n, images, secrets, the version, the downloads      |
+| `util`       | general helpers without JavaFX: i18n, image import, secrets, version, downloads         |
 | `config`     | folders of the library (`LibraryPaths`), settings (`ApplicationConfig` and its          |
 |              | sections), key encryption, the service locator (`ServiceFactory`)                       |
 
@@ -184,6 +184,14 @@ itself needs no JavaFX: the `ChatLibrary` changes these models on the calling th
 - **Disk work of the views**: the views read and decode pictures, write and compare attached files and run ffmpeg
   and the other programs of the desktop on `ui.support.DiskWorker`, a pool of at most four named daemon threads
   (`moodframe-disk-N`), never on the JavaFX thread or on `ForkJoinPool.commonPool()`.
+- **Image import**: every image that comes in is taken in once by `util.ImageImport` (format by content, PNG or
+  JPEG standing upright, HEIC and AVIF by the codec of the system as a separate process of at most 30 s), off the
+  JavaFX thread: an attachment on the pool of `ImageAttachmentService`, a saved image on the worker of the window,
+  the clipboard and "Mood from image" on `DiskWorker`; the startup thread takes in the stored saved images again
+  that the import changes (`SavedImageService.start()`). A file the import or a paste wrote lives in
+  `<tmp>/moodframe-import` only while something needs it (an attachment until its slot lets go, a saved image until
+  the library holds its copy, an MCP reference until it is encoded); `ImageImport.discard` never deletes a file of
+  the user, and `sweep` at startup removes what a crash left behind.
 - **Brainstorm**: `BrainstormService` queues the requests of each session; a request reads and writes the session
   (its title from the first message, the messages, the draft) on a thread of that queue, after the request before
   it, and "draft adopted" and a rename are stored on the same queue. The queue (`BrainstormQueue`) belongs to the

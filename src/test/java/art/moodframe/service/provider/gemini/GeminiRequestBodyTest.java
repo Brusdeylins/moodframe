@@ -60,6 +60,17 @@ class GeminiRequestBodyTest {
     }
 
     @Test
+    void aReferenceImageIsSentWithTheTypeOfItsContent() throws Exception {
+        ImageGenerationRequest request = new ImageGenerationRequest("an apple", "gemini-3.1-flash-image");
+        request.setInputImages(List.of("/9j/4AAQSkZJRgABAQ", "iVBORw0KGgoAAAANSUhEUg"));
+
+        JSONArray parts = ((JSONObject) build.invoke(service, request)).getJSONArray("contents").getJSONObject(0)
+                .getJSONArray("parts");
+        assertEquals("image/jpeg", parts.getJSONObject(1).getJSONObject("inline_data").getString("mimeType"));
+        assertEquals("image/png", parts.getJSONObject(2).getJSONObject("inline_data").getString("mimeType"));
+    }
+
+    @Test
     void chatBodyPassesTheImageOnAsInlineDataAndAsksForJson() {
         List<ChatTurn> turns = List.of(new ChatTurn.User("Find the blocks.",
                 List.of(new ChatTurn.Image("image/jpeg", "QUJD"))));

@@ -4,6 +4,7 @@ import art.moodframe.model.SavedImage;
 import art.moodframe.service.library.SavedImageService;
 import art.moodframe.ui.dialog.SavedImageManageDialog;
 import art.moodframe.ui.dialog.SavedImageSaveDialog;
+import art.moodframe.util.ImageImport;
 import art.moodframe.util.ImageSize;
 import javafx.application.Platform;
 
@@ -53,7 +54,23 @@ final class SavedImageStore implements SavedImageManageDialog.Library {
 
     @Override
     public CompletableFuture<SavedImageSaveDialog.Inspection> inspect(Path file) {
-        return call(() -> new SavedImageSaveDialog.Inspection(service.sameFile(file), describe(file)));
+        return call(() -> {
+            ImageImport.Imported imported = ImageImport.normalize(file);
+            try {
+                return new SavedImageSaveDialog.Inspection(service.sameFile(imported.file()),
+                        describe(imported.file()), imported.file(), imported.converted());
+            }
+            catch (IOException | RuntimeException e) {
+                imported.discard();
+                throw e;
+            }
+        });
+    }
+
+    @Override
+    public void discard(SavedImageSaveDialog.Inspection inspection) {
+        if (inspection.converted())
+            worker.execute(() -> ImageImport.discard(inspection.file()));
     }
 
     @Override

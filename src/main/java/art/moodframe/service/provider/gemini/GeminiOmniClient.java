@@ -4,6 +4,7 @@ import art.moodframe.model.ApiProvider;
 import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.service.provider.GenerationJobInfo;
 import art.moodframe.service.provider.ProviderException;
+import art.moodframe.util.ImageFormat;
 import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -140,7 +141,7 @@ final class GeminiOmniClient {
             input.put(new JSONObject()
                     .put("type", "image")
                     .put("data", request.getInputImage())
-                    .put("mime_type", detectImageMimeType(request.getInputImage())));
+                    .put("mime_type", ImageFormat.mimeTypeOfBase64(request.getInputImage(), "image/png")));
             input.put(new JSONObject().put("type", "text").put("text", prompt));
             body.put("input", input);
         } else {
@@ -158,15 +159,6 @@ final class GeminiOmniClient {
         body.put("store", true);
 
         return body;
-    }
-
-    /**
-     * Detects the MIME type of a Base64 encoded image from its first characters (JPEG, PNG or WebP).
-     */
-    private static String detectImageMimeType(String base64Image) {
-        if (base64Image.startsWith("/9j/")) return "image/jpeg";
-        if (base64Image.startsWith("UklGR")) return "image/webp";
-        return "image/png";
     }
 
     /**

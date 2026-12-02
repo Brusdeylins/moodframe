@@ -21,6 +21,7 @@ public class AttachedImage {
     private String base64Data;
     private File sourceFile;
     private String savedImageId;
+    private boolean temporary;
 
     /**
      * Creates a new AttachedImage instance.
@@ -60,7 +61,6 @@ public class AttachedImage {
         this.mimeType = switch (extension) {
             case "png" -> "image/png";
             case "jpg", "jpeg" -> "image/jpeg";
-            case "webp" -> "image/webp";
             default -> "image/jpeg"; // Default fallback
         };
     }
@@ -196,18 +196,18 @@ public class AttachedImage {
     }
     
     /**
-     * Gets the file the user attached, before a copy within the limits of the provider was made of it.
+     * Gets the image as imported, in full quality, before a copy within the limits of the provider was made of it.
      *
-     * @return the file as attached, the image file itself if it was not shrunk
+     * @return the image as imported, the image file itself if it was not shrunk
      */
     public File getSourceFile() {
         return sourceFile != null ? sourceFile : imageFile;
     }
 
     /**
-     * Sets the file the user attached, of which the image file is a copy within the limits of the provider.
+     * Sets the image as imported, of which the image file is a copy within the limits of the provider.
      *
-     * @param sourceFile the file as attached
+     * @param sourceFile the image as imported
      */
     public void setSourceFile(File sourceFile) {
         this.sourceFile = sourceFile;
@@ -229,6 +229,24 @@ public class AttachedImage {
      */
     public void setSavedImageId(String savedImageId) {
         this.savedImageId = savedImageId;
+    }
+
+    /**
+     * Tells if MoodFrame wrote the image as imported (converted or pasted), so it goes once the attachment is let go.
+     *
+     * @return true for a file of MoodFrame, false for a file of the user, which stays
+     */
+    public boolean isTemporary() {
+        return temporary;
+    }
+
+    /**
+     * Sets whether MoodFrame wrote the image as imported (converted or pasted).
+     *
+     * @param temporary true for a file of MoodFrame, false for a file of the user
+     */
+    public void setTemporary(boolean temporary) {
+        this.temporary = temporary;
     }
 
     /**
@@ -276,13 +294,12 @@ public class AttachedImage {
     /**
      * Checks if the MIME type is supported.
      * 
-     * @return true if MIME type is PNG, JPEG, or WebP
+     * @return true if MIME type is PNG or JPEG, the formats every image is taken in as
      */
     private boolean isMimeTypeSupported() {
         return mimeType != null && (
             mimeType.equals("image/png") ||
-            mimeType.equals("image/jpeg") ||
-            mimeType.equals("image/webp")
+            mimeType.equals("image/jpeg")
         );
     }
     

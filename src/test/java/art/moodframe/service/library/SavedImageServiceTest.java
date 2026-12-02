@@ -2,9 +2,11 @@ package art.moodframe.service.library;
 
 import art.moodframe.database.TestDatabase;
 import art.moodframe.model.SavedImage;
+import art.moodframe.repository.SavedImageRepository;
 import art.moodframe.service.trash.TrashCenter;
 import art.moodframe.service.trash.TrashEntry;
 import art.moodframe.service.trash.TrashGroup;
+import art.moodframe.util.TestImages;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,7 +17,10 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
@@ -158,5 +163,58 @@ class SavedImageServiceTest {
                 List.of(bottle.id())));
         assertFalse(Files.exists(file), "its file is gone");
         assertTrue(trash.list(TrashGroup.Kind.SAVED_IMAGES).isEmpty());
+    }
+
+    @Test
+    void savesEveryFormatAsTakenInAndTheSameImageOnlyOnce() throws IOException {
+        Path gif = tempDir.resolve("badge.gif");
+        BufferedImage pixels = new BufferedImage(24, 12, BufferedImage.TYPE_BYTE_INDEXED);
+        pixels.setRGB(3, 3, Color.MAGENTA.getRGB());
+        ImageIO.write(pixels, "gif", gif.toFile());
+
+        SavedImage badge = savedImages.save(gif, "Badge", null, null).image();
+        assertEquals("PNG", badge.format());
+        assertTrue(badge.file().endsWith(".png"));
+        assertEquals(SavedImageService.sha256(savedImages.fileOf(badge)), badge.sha256(), "the file as taken in");
+        assertEquals(SavedImageService.Outcome.EXISTS, savedImages.save(gif, "Badge again", null, null).outcome());
+        assertEquals(badge.id(), savedImages.sameFile(gif).id());
+
+        SavedImage print = savedImages.save(TestImages.cmykJpeg(tempDir.resolve("print.jpg")), "Print Logo", null,
+                null).image();
+        assertEquals("JPEG", print.format());
+        assertEquals(3, ImageIO.read(savedImages.fileOf(print).toFile()).getColorModel().getNumComponents(), "RGB");
+        assertEquals(SavedImageService.Outcome.FAILED, savedImages.save(Files.writeString(tempDir.resolve("note.png"),
+                "no image"), "Note", null, null).outcome());
+    }
+
+    @Test
+    void normalizesTheStoredImagesThatTheImportChangesOnce() throws Exception {
+        SavedImageRepository repository = new SavedImageRepository(TestLibraryServices.database());
+        Files.createDirectories(folder);
+        byte[] webp = Base64.getDecoder().decode(TestImages.WEBP_LOSSLESS);
+        Path webpFile = Files.write(folder.resolve("old.webp"), webp);
+        SavedImage stored = new SavedImage(UUID.randomUUID().toString(), "Old WebP", "old.webp", 1, 1,
+                SavedImageService.sha256(webpFile), null, null, false, LocalDateTime.now(), null);
+        assertTrue(repository.insert(stored));
+        Path photoFile = TestImages.rotatedJpeg(folder.resolve("rotated.jpg"), 40, 20);
+        SavedImage photo = new SavedImage(UUID.randomUUID().toString(), "Rotated Photo", "rotated.jpg", 40, 20,
+                SavedImageService.sha256(photoFile), null, null, false, LocalDateTime.now(), null);
+        assertTrue(repository.insert(photo));
+        assertTrue(savedImages.moveToTrash(photo.id()), "an image in the trash is taken in, too");
+
+        assertTrue(savedImages.normalizeStored() >= 2);
+
+        SavedImage png = savedImages.find(stored.id());
+        assertTrue(png.file().endsWith(".png"));
+        assertEquals(SavedImageService.sha256(savedImages.fileOf(png)), png.sha256());
+        assertFalse(Files.exists(webpFile), "the old file is gone");
+        SavedImage upright = savedImages.getDeleted().stream().filter((SavedImage image) -> image.id().equals(
+                photo.id())).findFirst().orElseThrow();
+        assertEquals(20, upright.width());
+        assertEquals(40, upright.height());
+        assertTrue(upright.file().endsWith(".jpg"));
+        assertFalse(upright.sha256().equals(photo.sha256()), "a new hash");
+        assertEquals(0, savedImages.normalizeStored(), "a second run changes nothing");
+        assertTrue(savedImages.deletePermanently(photo.id()), "the trash stays as the other tests expect it");
     }
 }

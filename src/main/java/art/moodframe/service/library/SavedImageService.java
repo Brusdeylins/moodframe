@@ -2,7 +2,7 @@ package art.moodframe.service.library;
 
 import art.moodframe.model.SavedImage;
 import art.moodframe.repository.SavedImageRepository;
-import art.moodframe.util.ImageSize;
+import art.moodframe.util.ImageImport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -31,8 +30,9 @@ import java.util.UUID;
  * agent over MCP and by the brainstorm, without the user interface.
  *
  * <p>A saved image keeps a copy of its file in the folder of the saved images, named by its SHA-256, so the same file
- * is stored only once and stays when the file it came from is gone. An image in the trash keeps its file until it is
- * removed for good; saving its file again brings it back.</p>
+ * is stored only once and stays when the file it came from is gone. Stored and hashed is the image as taken in by
+ * {@link ImageImport}, a PNG or JPEG standing upright, so the same image of any format is stored only once, too. An
+ * image in the trash keeps its file until it is removed for good; saving its file again brings it back.</p>
  *
  * <p>Every successful write is reported as {@link LibraryEvents.Kind#SAVED_IMAGE}. The writes are serialized, so
  * parallel callers cannot take the same name or store the same file twice.</p>
@@ -42,9 +42,6 @@ import java.util.UUID;
 public class SavedImageService {
 
     private static final Logger logger = LoggerFactory.getLogger(SavedImageService.class);
-
-    /** The file types a saved image may have, as the attachments take them. */
-    public static final Set<String> EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp");
 
     /** What {@link #save} did. */
     public enum Outcome {
@@ -156,23 +153,29 @@ public class SavedImageService {
      * @return the image, null if none in use has this content or the file cannot be read
      */
     public SavedImage sameFile(Path file) {
+        ImageImport.Imported imported = null;
         try {
-            String hash = sha256(file);
+            imported = ImageImport.normalize(file);
+            String hash = sha256(imported.file());
             return access.call(() -> repository.findBySha256(hash).filter((SavedImage image) -> image.deletedAt()
                     == null).orElse(null), null, "Failed to look up the saved image of " + file);
         }
         catch (IOException e) {
-            logger.warn("Failed to read {} for its saved image", file, e);
+            logger.warn("Failed to read {} for its saved image: {}", file, e.getMessage());
             return null;
+        }
+        finally {
+            if (imported != null)
+                imported.discard();
         }
     }
 
     /**
-     * Saves an image file under a name: copies it into the folder of the saved images and stores it. The same file is
-     * stored only once: an image in use with it is answered as {@link Outcome#EXISTS}, one in the trash comes back
-     * under the name. Reads and writes files, so it runs off the JavaFX thread.
+     * Saves an image file under a name: takes it in, copies it into the folder of the saved images and stores it. The
+     * same image is stored only once: an image in use with it is answered as {@link Outcome#EXISTS}, one in the trash
+     * comes back under the name. Reads and writes files, so it runs off the JavaFX thread.
      *
-     * @param source      the image file, PNG, JPEG or WebP
+     * @param source      the image file, of any format {@link ImageImport} reads
      * @param name        the name, which no other image in use may have
      * @param description what it shows and when it fits, null or blank for none
      * @param instruction what the image model does with it, null or blank for none
@@ -180,12 +183,29 @@ public class SavedImageService {
      */
     public synchronized Saved save(Path source, String name, String description, String instruction) {
         String trimmed = name != null ? name.trim() : "";
-        String extension = extensionOf(source);
-        ImageSize size = Files.isRegularFile(source) ? ImageSize.read(source) : null;
-        if (trimmed.isEmpty() || !EXTENSIONS.contains(extension) || size == null) {
-            logger.warn("Cannot save {} as '{}': no name, or no image", source, trimmed);
+        if (trimmed.isEmpty()) {
+            logger.warn("Cannot save {}: no name", source);
             return new Saved(Outcome.FAILED, null);
         }
+        ImageImport.Imported imported;
+        try {
+            imported = ImageImport.normalize(source);
+        }
+        catch (IOException e) {
+            logger.warn("Cannot save {} as '{}': {}", source, trimmed, e.getMessage());
+            return new Saved(Outcome.FAILED, null);
+        }
+        try {
+            return store(imported, trimmed, description, instruction);
+        }
+        finally {
+            imported.discard();
+        }
+    }
+
+    /*  stores an image taken in, see save  */
+    private Saved store(ImageImport.Imported imported, String trimmed, String description, String instruction) {
+        Path source = imported.file();
         String hash;
         try {
             hash = sha256(source);
@@ -204,7 +224,7 @@ public class SavedImageService {
 
         String text = textOrNull(description);
         String order = textOrNull(instruction);
-        String file = hash + "." + (extension.equals("jpeg") ? "jpg" : extension);
+        String file = hash + "." + typeOf(source);
         if (!copy(source, file))
             return new Saved(Outcome.FAILED, null);
 
@@ -215,14 +235,90 @@ public class SavedImageService {
             return changed(restored, same.id()) ? new Saved(Outcome.SAVED, find(same.id()))
                     : new Saved(Outcome.FAILED, null);
         }
-        SavedImage image = new SavedImage(UUID.randomUUID().toString(), trimmed, file, size.width(), size.height(),
-                hash, text, order, false, LocalDateTime.now(), null);
+        SavedImage image = new SavedImage(UUID.randomUUID().toString(), trimmed, file, imported.width(),
+                imported.height(), hash, text, order, false, LocalDateTime.now(), null);
         if (!changed(access.call(() -> repository.insert(image), false, "Failed to save the image " + trimmed),
                 image.id())) {
             deleteFile(file);
             return new Saved(Outcome.FAILED, null);
         }
         return new Saved(Outcome.SAVED, image);
+    }
+
+    /**
+     * Starts the saved images once, at the start of the application, before anything uses them: takes in again the
+     * stored files that normalization changes, see {@link #normalizeStored()}.
+     *
+     * @since 2.1.7
+     */
+    public void start() {
+        int changed = normalizeStored();
+        if (changed > 0)
+            logger.info("Took in {} stored saved images again", changed);
+    }
+
+    /**
+     * Takes in again the files of the saved images, in use and in the trash, that normalization changes: a WebP, a
+     * photo with an Exif orientation other than 1, a CMYK JPEG. Each gets its new file, size and SHA-256, its old file
+     * goes; the others stay untouched, so a second run changes nothing. An image whose new file another image has
+     * already stays as it is. Reads and writes files, so it runs off the JavaFX thread.
+     *
+     * @return the number of images that got a new file
+     * @since 2.1.7
+     */
+    public synchronized int normalizeStored() {
+        List<SavedImage> images = new ArrayList<>(getAll());
+        images.addAll(getDeleted());
+        int changed = 0;
+        for (SavedImage image : images) {
+            Path stored = fileOf(image);
+            if (!Files.isRegularFile(stored))
+                continue;
+            ImageImport.Imported imported;
+            try {
+                imported = ImageImport.normalize(stored);
+            }
+            catch (IOException e) {
+                logger.warn("Failed to take in the saved image {} again: {}", image.name(), e.getMessage());
+                continue;
+            }
+            try {
+                if (imported.converted() && replaceFile(image, imported))
+                    changed++;
+            }
+            catch (IOException e) {
+                logger.warn("Failed to take in the saved image {} again: {}", image.name(), e.getMessage());
+            }
+            finally {
+                imported.discard();
+            }
+        }
+        return changed;
+    }
+
+    /*  gives a saved image the file it was taken in as, unless another image has this file already  */
+    private boolean replaceFile(SavedImage image, ImageImport.Imported imported) throws IOException {
+        String hash = sha256(imported.file());
+        SavedImage same = access.call(() -> repository.findBySha256(hash).orElse(null), null,
+                "Failed to look up the saved image of " + image.file());
+        if (same != null && !same.id().equals(image.id())) {
+            logger.warn("The saved image {} taken in again equals the saved image {}; it stays as it is",
+                    image.name(), same.name());
+            return false;
+        }
+        String file = hash + "." + typeOf(imported.file());
+        if (!copy(imported.file(), file))
+            return false;
+        if (!changed(access.call(() -> repository.replaceFile(image.id(), file, imported.width(), imported.height(),
+                hash), false, "Failed to change the file of the saved image " + image.id()), image.id())) {
+            if (!file.equals(image.file()))
+                deleteFile(file);
+            return false;
+        }
+        if (!file.equals(image.file()))
+            deleteFile(image.file());
+        logger.info("Saved image {} taken in again: {} -> {}", image.name(), image.file(), file);
+        return true;
     }
 
     /*  copies a file into the folder of the saved images under a name, unless it is there already  */
@@ -436,6 +532,12 @@ public class SavedImageService {
         catch (IOException e) {
             logger.warn("Failed to remove the file {} of a saved image", file, e);
         }
+    }
+
+    /*  the extension of an image taken in, "png" or "jpg"  */
+    private static String typeOf(Path file) {
+        String extension = extensionOf(file);
+        return extension.equals("jpeg") ? "jpg" : extension;
     }
 
     /*  the extension of a file in lowercase, empty without one  */

@@ -2,6 +2,7 @@ package art.moodframe.mcp;
 
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.model.AspectRatios;
+import art.moodframe.model.AttachedImage;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
 import art.moodframe.model.Frame;
@@ -24,6 +25,8 @@ import art.moodframe.service.library.MoodService;
 import art.moodframe.service.library.PromptBlockService;
 import art.moodframe.service.library.SavedImageService;
 import art.moodframe.service.prompt.PromptComposer;
+import art.moodframe.util.ImageFormat;
+import art.moodframe.util.ImageImportException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -123,7 +126,8 @@ class GenerateTools {
                 ModelFamilies.RESOLUTIONS, null));
         order.set("count", McpTools.integer("The number of images; a video is always one", 1, MAX_COUNT, 1));
         order.set("referenceImages", McpTools.strings("Reference images: IDs of images (see get_entry) or absolute "
-                + "paths of image files, at most get_capabilities.maxReferenceImages of the model", MAX_REFERENCES));
+                + "paths of image files (" + ImageFormat.NAMES + "), at most get_capabilities.maxReferenceImages of "
+                + "the model", MAX_REFERENCES));
         order.set("savedImages", McpTools.strings("Saved images attached after the reference images, by name or ID "
                 + "(see list_saved_images), e.g. a logo; they count against maxReferenceImages and the entry keeps "
                 + "them. MoodFrame adds the instruction of each saved image to the prompt by itself, as a line "
@@ -455,11 +459,18 @@ class GenerateTools {
                 encoded.add(file.toString());
                 continue;
             }
+            AttachedImage attachment = null;
             try {
-                encoded.add(attachments.attachImage(file.toFile(), maxFileSize).getBase64Data());
+                attachment = attachments.attachImage(file.toFile(), maxFileSize);
+                encoded.add(attachment.getBase64Data());
             }
-            catch (IllegalArgumentException e) {
+            catch (IllegalArgumentException | ImageImportException e) {
                 throw new McpTools.ToolException("The reference image '" + file + "': " + e.getMessage());
+            }
+            finally {
+                /*  Sent as Base64, so a file converted for it is no longer needed  */
+                if (attachment != null)
+                    attachments.discard(attachment);
             }
         }
         return encoded;

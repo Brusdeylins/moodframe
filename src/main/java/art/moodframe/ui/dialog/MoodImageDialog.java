@@ -9,7 +9,10 @@ import art.moodframe.service.brainstorm.MoodAnalysisService;
 import art.moodframe.service.prompt.CameraPromptBuilder;
 import art.moodframe.ui.component.ColorBox;
 import art.moodframe.ui.component.DialogButtons;
+import art.moodframe.ui.support.DiskWorker;
+import art.moodframe.ui.support.ImageInput;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageImport;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -41,7 +44,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -55,6 +57,9 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 
 /**
@@ -107,6 +112,9 @@ public class MoodImageDialog extends Stage {
     /** Counts the analyses, so the answer for an image that was replaced meanwhile is dropped. */
     private int analysisCount;
 
+    /*  Counts the files taken in, so one that was replaced meanwhile is dropped  */
+    private int loadCount;
+
     /*  the file image decoded in the background, null while none is loading  */
     private Image loading;
 
@@ -150,7 +158,7 @@ public class MoodImageDialog extends Stage {
         imageField.setOnDragDropped((DragEvent event) -> {
             Dragboard board = event.getDragboard();
             event.setDropCompleted(board.hasFiles() && !board.getFiles().isEmpty() ? loadFile(board.getFiles().get(0))
-                    : board.hasImage() && takeImage(board.getImage()));
+                    : board.hasImage() && takePixels(board.getImage()));
             event.consume();
         });
         imageField.setOnMouseClicked((event) -> chooseFile());
@@ -227,36 +235,64 @@ public class MoodImageDialog extends Stage {
     }
 
     private void chooseFile() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(I18nManager.getText("filechooser.image.title"));
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(I18nManager.getText("mood.image.filter"),
-                "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp"));
-        File file = chooser.showOpenDialog(this);
+        File file = ImageInput.chooser().showOpenDialog(this);
         if (file != null)
             loadFile(file);
     }
 
-    /** Takes the image of the clipboard, else its first file. */
+    /** Takes the image of the clipboard: a copied file first, then the pixels, then an SVG. */
     private void paste() {
-        Clipboard clipboard = Clipboard.getSystemClipboard();
-        if (clipboard.hasImage())
-            takeImage(clipboard.getImage());
-        else if (clipboard.hasFiles() && !clipboard.getFiles().isEmpty())
-            loadFile(clipboard.getFiles().get(0));
-        else
-            statusLabel.setText(I18nManager.getText("attachment.paste.empty"));
+        switch (ImageInput.clip(Clipboard.getSystemClipboard())) {
+            case ImageInput.Clip.OfFile file -> loadFile(file.file());
+            case ImageInput.Clip.OfPixels pixels -> takePixels(pixels.image());
+            case ImageInput.Clip.OfSvg svg -> load(() -> ImageImport.normalizeSvg(svg.markup(),
+                    "clipboard-" + System.currentTimeMillis()));
+            case null -> statusLabel.setText(I18nManager.getText("attachment.paste.empty"));
+        }
     }
 
     /**
-     * Loads an image file scaled down in the background and analyzes it once it is decoded; an image chosen meanwhile
-     * replaces it.
+     * Takes in an image file on a worker, then loads it scaled down in the background and analyzes it once it is
+     * decoded; an image chosen meanwhile replaces it.
      *
-     * @return true, a file that cannot be read tells so in the status line
+     * @return true, a file that cannot be taken in tells so in the status line
      */
     private boolean loadFile(File file) {
-        Image image = new Image(file.toURI().toString(), LOAD_SIDE, LOAD_SIDE, true, true, true);
+        return load(() -> ImageImport.normalize(file.toPath()));
+    }
+
+    /*  takes in an image on a worker; a load or pixels given meanwhile win, a failure shows in the status line  */
+    boolean load(Callable<ImageImport.Imported> intake) {
+        int run = ++loadCount;
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return intake.call();
+            }
+            catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        }, DiskWorker.get()).whenComplete((ImageImport.Imported imported, Throwable failure) ->
+                Platform.runLater(() -> {
+                    if (run != loadCount) {
+                        if (imported != null)
+                            imported.discard();
+                    }
+                    else if (failure != null) {
+                        logger.warn("Cannot take in the image for its mood: {}", failure.getMessage());
+                        statusLabel.setText(ImageInput.message(failure));
+                    }
+                    else
+                        show(imported);
+                }));
+        return true;
+    }
+
+    /*  loads an image taken in, scaled down in the background, and analyzes it once it is decoded  */
+    private void show(ImageImport.Imported imported) {
+        Image image = new Image(imported.file().toUri().toString(), LOAD_SIDE, LOAD_SIDE, true, true, true);
         loading = image;
         Runnable take = () -> {
+            imported.discard();
             if (loading == image) {
                 loading = null;
                 takeImage(image);
@@ -274,7 +310,12 @@ public class MoodImageDialog extends Stage {
                     take.run();
             });
         }
-        return true;
+    }
+
+    /*  shows pixels given at once, e.g. pasted, which replace a file still being taken in  */
+    boolean takePixels(Image image) {
+        loadCount++;
+        return takeImage(image);
     }
 
     /** Shows an image and analyzes it; false if it cannot be read. */

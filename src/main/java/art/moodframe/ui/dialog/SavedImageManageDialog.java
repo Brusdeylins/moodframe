@@ -5,6 +5,7 @@ import art.moodframe.service.trash.TrashGroup;
 import art.moodframe.ui.component.DialogButtons;
 import art.moodframe.ui.component.SavedImageChoice;
 import art.moodframe.ui.support.DiskWorker;
+import art.moodframe.ui.support.ImageInput;
 import art.moodframe.ui.support.SystemOpen;
 import art.moodframe.util.I18nManager;
 import javafx.application.Platform;
@@ -22,7 +23,6 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
-import javafx.scene.image.PixelFormat;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.DragEvent;
 import javafx.scene.input.KeyCode;
@@ -36,7 +36,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -44,11 +43,7 @@ import org.kordamp.ikonli.javafx.FontIcon;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
 import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -331,71 +326,43 @@ public class SavedImageManageDialog extends Stage {
     }
 
     private void chooseFile() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(I18nManager.getText("filechooser.image.title"));
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
-                I18nManager.getText("filechooser.image.filter"), "*.png", "*.jpg", "*.jpeg", "*.webp"));
-        File file = chooser.showOpenDialog(this);
+        File file = ImageInput.chooser().showOpenDialog(this);
         if (file != null)
             add(file.toPath());
     }
 
     /*  an image file of a drag, null for anything else  */
     private static File imageFile(DragEvent event) {
-        if (!event.getDragboard().hasFiles() || event.getDragboard().getFiles().isEmpty())
-            return null;
-        File file = event.getDragboard().getFiles().get(0);
-        String name = file.getName().toLowerCase(Locale.ROOT);
-        return file.isFile() && (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
-                || name.endsWith(".webp")) ? file : null;
+        return ImageInput.dropped(event.getDragboard());
     }
 
-    /*  writes the image of the clipboard into a PNG on a worker and adds it  */
+    /*  takes in the image of the clipboard on a worker and adds it: a copied file, the pixels or an SVG; a file
+        MoodFrame wrote for the paste goes once the library holds a copy  */
     private void paste() {
-        Clipboard clipboard = Clipboard.getSystemClipboard();
-        Image image = clipboard.hasImage() ? clipboard.getImage() : null;
-        if (image == null || image.getPixelReader() == null) {
-            showMessage(Alert.AlertType.INFORMATION, I18nManager.getText("attachment.paste.empty"));
-            return;
-        }
-        int width = (int) image.getWidth();
-        int height = (int) image.getHeight();
-        int[] argb = new int[width * height];
-        image.getPixelReader().getPixels(0, 0, width, height, PixelFormat.getIntArgbInstance(), argb, 0, width);
-        CompletableFuture<Path> written = CompletableFuture.supplyAsync(() -> {
-            try {
-                BufferedImage buffered = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-                buffered.setRGB(0, 0, width, height, argb, 0, width);
-                File file = File.createTempFile("clipboard-", ".png");
-                file.deleteOnExit();
-                ImageIO.write(buffered, "png", file);
-                return file.toPath();
-            }
-            catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }, DiskWorker.get()).handleAsync((Path file, Throwable failure) -> {
+        change(ImageInput.paste(Clipboard.getSystemClipboard()), (pasted, failure) -> {
             if (failure != null)
-                logger.error("Failed to write the image of the clipboard", failure);
-            return file;
-        }, Platform::runLater);
-        change(written, (file, failure) -> {
-            if (file != null)
-                add(file);
+                showMessage(Alert.AlertType.ERROR, ImageInput.message(failure));
+            else if (pasted == null)
+                showMessage(Alert.AlertType.INFORMATION, I18nManager.getText("attachment.paste.empty"));
+            else
+                add(pasted.file()).whenComplete((SavedImage image, Throwable error) ->
+                        DiskWorker.get().execute(pasted::discard));
         });
     }
 
     /*  saves an image file under the name the user gives it, or renames the saved image of the same file  */
-    private void add(Path file) {
+    private CompletableFuture<SavedImage> add(Path file) {
         String name = file.getFileName().toString().replaceFirst("\\.[^.]*$", "");
         String suggestion = name.startsWith("clipboard-") ? I18nManager.getText("saved.image.default.name") : name;
-        change(SavedImageSaveDialog.saveFile(this, library, file, suggestion,
-                (message) -> showMessage(Alert.AlertType.ERROR, message)), (image, failure) -> {
+        CompletableFuture<SavedImage> saving = SavedImageSaveDialog.saveFile(this, library, file, suggestion,
+                (message) -> showMessage(Alert.AlertType.ERROR, message));
+        change(saving, (image, failure) -> {
             refresh();
             if (image != null)
                 select(images.stream().filter((SavedImage saved) -> saved.id().equals(image.id())).findFirst()
                         .orElse(null));
         });
+        return saving;
     }
 
     /*  changes the name, the description and the instruction of a saved image in the dialog that saves them  */

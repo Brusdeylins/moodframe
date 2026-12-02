@@ -24,6 +24,11 @@ slf4j = "2.0.9"
 ikonli = "12.3.1"
 atlantafx = "2.1.0"
 
+# Image import - WebP and CMYK JPEG readers for ImageIO, SVG renderer, Exif orientation
+twelvemonkeys = "3.15.3"
+jsvg = "2.2.0"
+metadata-extractor = "2.22.0"
+
 # Testing - JUnit, Mockito, Monocle (headless JavaFX)
 junit = "5.10.1"
 junit-platform = "1.10.1"
@@ -59,6 +64,13 @@ ikonli-materialdesign2 = { module = "org.kordamp.ikonli:ikonli-materialdesign2-p
 
 # Theme - https://mkpaz.github.io/atlantafx/
 atlantafx-base = { module = "io.github.mkpaz:atlantafx-base", version.ref = "atlantafx" }
+
+# Image import - https://github.com/haraldk/TwelveMonkeys, https://github.com/weisJ/jsvg,
+# https://github.com/drewnoakes/metadata-extractor
+imageio-webp = { module = "com.twelvemonkeys.imageio:imageio-webp", version.ref = "twelvemonkeys" }
+imageio-jpeg = { module = "com.twelvemonkeys.imageio:imageio-jpeg", version.ref = "twelvemonkeys" }
+jsvg = { module = "com.github.weisj:jsvg", version.ref = "jsvg" }
+metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadata-extractor" }
 
 # Testing - https://junit.org/junit5/docs/current/user-guide/
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }

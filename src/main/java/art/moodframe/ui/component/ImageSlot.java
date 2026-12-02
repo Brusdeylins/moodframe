@@ -1,7 +1,9 @@
 package art.moodframe.ui.component;
 
 import art.moodframe.model.AttachedImage;
+import art.moodframe.ui.support.ImageInput;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageFormat;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
@@ -23,10 +25,6 @@ import org.kordamp.ikonli.javafx.FontIcon;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.util.List;
-import java.util.Set;
 
 /**
  * Represents a single image slot of the {@link MultiImageAttachmentPanel}.
@@ -44,8 +42,6 @@ import java.util.Set;
 class ImageSlot extends VBox {
 
     private static final Logger logger = LoggerFactory.getLogger(ImageSlot.class);
-
-    private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(".png", ".jpg", ".jpeg", ".webp");
 
     private final MultiImageAttachmentPanel panel;
 
@@ -238,11 +234,8 @@ class ImageSlot extends VBox {
     }
 
     private void handleDragOver(DragEvent event) {
-        if (event.getDragboard().hasFiles()) {
-            List<File> files = event.getDragboard().getFiles();
-            if (!files.isEmpty() && hasValidImageExtension(files.get(0)))
-                event.acceptTransferModes(TransferMode.COPY);
-        }
+        if (ImageInput.dropped(event.getDragboard()) != null)
+            event.acceptTransferModes(TransferMode.COPY);
         event.consume();
     }
 
@@ -251,8 +244,7 @@ class ImageSlot extends VBox {
         removeButton.setVisible(false);
 
         if (event.getDragboard().hasFiles()) {
-            List<File> files = event.getDragboard().getFiles();
-            if (!files.isEmpty() && hasValidImageExtension(files.get(0)))
+            if (ImageInput.dropped(event.getDragboard()) != null)
                 previewContainer.getStyleClass().add("drag-over-valid");
             else
                 previewContainer.getStyleClass().add("drag-over-invalid");
@@ -271,60 +263,24 @@ class ImageSlot extends VBox {
         boolean success = false;
 
         if (db.hasFiles()) {
-            List<File> files = db.getFiles();
-            if (!files.isEmpty()) {
-                File imageFile = files.get(0);
-                if (isValidImageFile(imageFile)) {
-                    previewContainer.getStyleClass().removeAll("drag-over-valid", "drag-over-invalid");
-                    previewContainer.getStyleClass().add("drop-success");
-                    panel.attachImageToSlot(panel.imageSlots.indexOf(this), imageFile);
-                    success = true;
-                }
-                else {
-                    // Show error for invalid files (oversized ones are shrunk on attach)
-                    if (!hasValidImageExtension(imageFile)) {
-                        String errorMsg = I18nManager.getText("error.unsupported.format") + " (PNG, JPEG, WebP)";
-                        if (panel.onError != null)
-                            Platform.runLater(() -> panel.onError.accept(errorMsg));
-                    }
-                }
+
+            /*  only the name is checked here; the content decides when the image is taken in  */
+            File imageFile = ImageInput.dropped(db);
+            if (imageFile != null) {
+                previewContainer.getStyleClass().removeAll("drag-over-valid", "drag-over-invalid");
+                previewContainer.getStyleClass().add("drop-success");
+                panel.attachImageToSlot(panel.imageSlots.indexOf(this), imageFile);
+                success = true;
+            }
+            else if (panel.onError != null) {
+                String errorMsg = I18nManager.getText("error.unsupported.format") + " (" + ImageFormat.NAMES + ")";
+                Platform.runLater(() -> panel.onError.accept(errorMsg));
             }
         }
 
         event.setDropCompleted(success);
         event.consume();
         isDragging = false;
-    }
-
-    /**
-     * Checks only file extension (not size). Used during dragOver/dragEntered
-     * so the OS allows the drop and size validation happens in the drop handler.
-     */
-    private boolean hasValidImageExtension(File file) {
-        if (file == null || !file.exists() || !file.isFile())
-            return false;
-        String fileName = file.getName().toLowerCase();
-        return SUPPORTED_EXTENSIONS.stream().anyMatch(fileName::endsWith);
-    }
-
-    /**
-     * Validates if a file is a supported image format and within size limits.
-     */
-    private boolean isValidImageFile(File file) {
-        if (!hasValidImageExtension(file))
-            return false;
-
-        // Verify MIME type
-        try {
-            String mimeType = Files.probeContentType(file.toPath());
-            if (mimeType != null && !mimeType.startsWith("image/"))
-                return false;
-        }
-        catch (IOException e) {
-            logger.warn("Could not determine MIME type for file: {}", file.getName());
-        }
-
-        return true;
     }
 
     void updateSlotNumber(int number, boolean show) {
@@ -440,14 +396,7 @@ class ImageSlot extends VBox {
     }
 
     private void openFileChooser() {
-        FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle(I18nManager.getText("filechooser.image.title"));
-        fileChooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter(
-                        I18nManager.getText("filechooser.image.filter"),
-                        "*.png", "*.jpg", "*.jpeg", "*.webp"
-                )
-        );
+        FileChooser fileChooser = ImageInput.chooser();
 
         Window window = panel.getParentWindow();
         File selectedFile = fileChooser.showOpenDialog(window);

@@ -6,6 +6,7 @@ import art.moodframe.model.GenerationModel;
 import art.moodframe.service.chat.ImageAttachmentService;
 import art.moodframe.util.I18nManager;
 import art.moodframe.ui.support.DiskWorker;
+import art.moodframe.ui.support.ImageInput;
 import art.moodframe.ui.support.Subscription;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -21,9 +22,8 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
-import javafx.scene.image.Image;
-import javafx.scene.image.PixelFormat;
 import javafx.scene.input.Clipboard;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.*;
 import javafx.stage.Window;
 import javafx.util.Duration;
@@ -31,7 +31,6 @@ import org.kordamp.ikonli.javafx.FontIcon;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -42,7 +41,6 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import javax.imageio.ImageIO;
 
 /**
  * A multi-image attachment panel that allows users to attach multiple images
@@ -69,6 +67,7 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
 
     // State
     private final List<AttachedImage> attachedImages = new ArrayList<>();
+    private List<AttachedImage> held = List.of();
     final IntegerProperty maxImages = new SimpleIntegerProperty(DEFAULT_MAX_IMAGES);
     private final ObjectProperty<GenerationModel> currentModel = new SimpleObjectProperty<>();
 
@@ -149,11 +148,16 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
         pasteIcon.getStyleClass().add("ikonli-font-icon");
         pasteButton.setGraphic(pasteIcon);
 
-        /*  Enable the button only while the clipboard holds an image  */
+        /*  Enable the button only while the clipboard holds an image; the timer reads no text, so an SVG as text is
+            checked once the mouse comes to the panel  */
         updatePasteButtonState();
-        clipboardPoller = new Timeline(new KeyFrame(Duration.seconds(1), (e) -> updatePasteButtonState()));
+        clipboardPoller = new Timeline(new KeyFrame(Duration.seconds(1), (e) -> {
+            if (!ImageInput.needsText(Clipboard.getSystemClipboard()))
+                updatePasteButtonState();
+        }));
         clipboardPoller.setCycleCount(Animation.INDEFINITE);
         clipboardPoller.play();
+        addEventHandler(MouseEvent.MOUSE_ENTERED, (MouseEvent event) -> updatePasteButtonState());
 
         Region headerSpacer = new Region();
         HBox.setHgrow(headerSpacer, Priority.ALWAYS);
@@ -307,11 +311,13 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
      * @return completes on the JavaFX thread with whether the image is in the slot now
      */
     public CompletableFuture<Boolean> attachImageToSlot(int slotIndex, File imageFile) {
-        return attachImageToSlot(slotIndex, imageFile, null);
+        return attachImageToSlot(slotIndex, imageFile, null, false);
     }
 
-    /*  attaches an image to a slot, as the saved image of this id (null for none)  */
-    private CompletableFuture<Boolean> attachImageToSlot(int slotIndex, File imageFile, String savedImageId) {
+    /*  attaches an image to a slot, as the saved image of this id (null for none); a temporary file goes once the
+        attachment is let go  */
+    private CompletableFuture<Boolean> attachImageToSlot(int slotIndex, File imageFile, String savedImageId,
+            boolean temporary) {
         if (slotIndex < 0 || slotIndex >= imageSlots.size()) {
             logger.warn("Invalid slot index: {}", slotIndex);
             return CompletableFuture.completedFuture(false);
@@ -329,16 +335,14 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
                 boolean valid = attachment != null && attachment.isValid();
                 if (valid) {
                     attachment.setSavedImageId(savedImageId);
+                    attachment.setTemporary(attachment.isTemporary() || temporary);
                     setImageAtSlot(slotIndex, attachment);
                 }
                 attached.complete(valid);
             }))
             .exceptionally(e -> {
                 logger.error("Failed to attach image: {}", e.getMessage(), e);
-                Throwable cause = e;
-                while (cause.getCause() != null)
-                    cause = cause.getCause();
-                String message = cause.getMessage();
+                String message = ImageInput.message(e);
                 Platform.runLater(() -> {
                     if (onError != null)
                         onError.accept(message);
@@ -350,81 +354,76 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
     }
 
     /**
-     * Enables the paste button only if the system clipboard holds an image.
+     * Enables the paste button only if the system clipboard holds an image, an image file or an SVG, also as text.
      */
     private void updatePasteButtonState() {
-        pasteButton.setDisable(!Clipboard.getSystemClipboard().hasImage());
+        pasteButton.setDisable(!ImageInput.holdsImage(Clipboard.getSystemClipboard()));
     }
 
     /**
-     * Attaches the image currently on the system clipboard, if any. The pixels are copied at once on the JavaFX
-     * thread; the PNG is written and compared with the attached images on a worker, then attached on the JavaFX
-     * thread again.
+     * Attaches the image currently on the system clipboard, if any: a copied file, the pixels or an SVG, taken in on a
+     * worker (see {@link ImageInput#paste}). A pasted image is compared with the attached images on a worker, then
+     * attached on the JavaFX thread again; only a file MoodFrame wrote for the paste is ever deleted.
      */
-    private void pasteFromClipboard() {
-        Clipboard clipboard = Clipboard.getSystemClipboard();
-        Image image = clipboard.hasImage() ? clipboard.getImage() : null;
-
-        if (image == null || image.getPixelReader() == null) {
-            if (onError != null)
-                onError.accept(I18nManager.getText("attachment.paste.empty"));
-            return;
-        }
-
-        int width  = (int) image.getWidth();
-        int height = (int) image.getHeight();
-        int[] argb = new int[width * height];
-        image.getPixelReader().getPixels(0, 0, width, height, PixelFormat.getIntArgbInstance(), argb, 0, width);
+    void pasteFromClipboard() {
         List<File> attached = getAttachedImages().stream().map(AttachedImage::getImageFile)
                 .filter(java.util.Objects::nonNull).toList();
-
-        CompletableFuture.supplyAsync(() -> {
-            try {
-                BufferedImage buffered = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-                buffered.setRGB(0, 0, width, height, argb, 0, width);
-                File tempFile = File.createTempFile("clipboard-", ".png");
-                tempFile.deleteOnExit();
-                ImageIO.write(buffered, "png", tempFile);
-
-                /*  Skip if the same image is already attached  */
-                byte[] newBytes = Files.readAllBytes(tempFile.toPath());
-                for (File existingFile : attached)
-                    if (existingFile.length() == newBytes.length
-                            && Arrays.equals(Files.readAllBytes(existingFile.toPath()), newBytes)) {
-                        tempFile.delete();
-                        return null;
-                    }
-                return tempFile;
-            }
-            catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-        }, DiskWorker.get()).whenComplete((tempFile, error) -> Platform.runLater(() -> {
+        ImageInput.paste(Clipboard.getSystemClipboard()).whenComplete((ImageInput.Pasted pasted, Throwable error) -> {
             if (error != null) {
-                Throwable cause = error.getCause() != null ? error.getCause() : error;
-                logger.error("Failed to paste image from clipboard: {}", cause.getMessage(), cause);
-                if (onError != null)
-                    onError.accept(cause.getMessage());
+                logger.error("Failed to paste image from clipboard: {}", error.getMessage(), error);
+                report(ImageInput.message(error));
             }
-            else if (tempFile == null) {
-                if (onError != null)
-                    onError.accept(I18nManager.getText("attachment.paste.duplicate"));
-            }
+            else if (pasted == null)
+                report(I18nManager.getText("attachment.paste.empty"));
             else
-                attachPasted(tempFile);
-        }));
+                CompletableFuture.supplyAsync(() -> isAttached(pasted, attached), DiskWorker.get())
+                        .whenComplete((Boolean duplicate, Throwable failure) -> Platform.runLater(() -> {
+                            if (Boolean.TRUE.equals(duplicate))
+                                report(I18nManager.getText("attachment.paste.duplicate"));
+                            else
+                                attachPasted(pasted);
+                        }));
+        });
     }
 
-    /*  Attaches a pasted image, always appended: into the first empty slot, else a new slot  */
-    private void attachPasted(File tempFile) {
+    /*  Tells if the same pasted image is attached already, and then removes the pasted file if MoodFrame wrote it  */
+    private static boolean isAttached(ImageInput.Pasted pasted, List<File> attached) {
+        try {
+            byte[] newBytes = Files.readAllBytes(pasted.file());
+            for (File existingFile : attached)
+                if (existingFile.length() == newBytes.length
+                        && Arrays.equals(Files.readAllBytes(existingFile.toPath()), newBytes)) {
+                    pasted.discard();
+                    return true;
+                }
+            return false;
+        }
+        catch (IOException e) {
+            logger.warn("Failed to compare the pasted image with the attached ones: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    private void report(String message) {
+        if (onError != null)
+            onError.accept(message);
+    }
+
+    /*  Attaches a pasted image, always appended: into the first empty slot, else a new slot; a file MoodFrame wrote
+        for the paste goes if it is not attached  */
+    private void attachPasted(ImageInput.Pasted pasted) {
         int slotIndex = freeSlot();
         if (slotIndex < 0) {
-            tempFile.delete();
+            DiskWorker.get().execute(pasted::discard);
             if (onError != null)
                 onError.accept(I18nManager.getText("attachment.max.reached", maxImages.get()));
             return;
         }
-        attachImageToSlot(slotIndex, tempFile);
+        attachImageToSlot(slotIndex, pasted.file().toFile(), null, pasted.temporary())
+                .thenAccept((Boolean attached) -> {
+                    if (!attached)
+                        DiskWorker.get().execute(pasted::discard);
+                });
     }
 
     /*  the first empty slot, else a new slot as long as the model takes more images; -1 at its limit  */
@@ -454,7 +453,7 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
                 onError.accept(I18nManager.getText("attachment.max.reached", maxImages.get()));
             return CompletableFuture.completedFuture(false);
         }
-        return attachImageToSlot(slotIndex, imageFile, savedImageId);
+        return attachImageToSlot(slotIndex, imageFile, savedImageId, false);
     }
 
     /**
@@ -615,10 +614,16 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
      * Notifies listeners that images have changed.
      */
     private void notifyImagesChanged() {
+        List<AttachedImage> validImages = attachedImages.stream()
+                .filter(img -> img != null)
+                .toList();
+
+        /*  A file MoodFrame wrote for an image (converted or pasted) goes once no slot holds the image any more  */
+        for (AttachedImage released : held)
+            if (released.isTemporary() && validImages.stream().noneMatch((AttachedImage image) -> image == released))
+                DiskWorker.get().execute(() -> attachmentService.discard(released));
+        held = validImages;
         if (onImagesChanged != null) {
-            List<AttachedImage> validImages = attachedImages.stream()
-                    .filter(img -> img != null)
-                    .toList();
             onImagesChanged.accept(validImages);
         }
     }

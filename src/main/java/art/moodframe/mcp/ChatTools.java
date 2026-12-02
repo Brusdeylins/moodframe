@@ -10,6 +10,7 @@ import art.moodframe.model.GenerationModel;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.library.LibraryEvents;
 import art.moodframe.util.DownloadsFolder;
+import art.moodframe.util.ImageFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -23,7 +24,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -327,13 +327,7 @@ class ChatTools {
 
     /*  the MIME type by the first bytes of the file  */
     private static String mimeType(byte[] data) {
-        if (data.length >= 4 && (data[0] & 0xFF) == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G')
-            return "image/png";
-        if (data.length >= 3 && (data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xD8 && (data[2] & 0xFF) == 0xFF)
-            return "image/jpeg";
-        if (data.length >= 12 && new String(data, 8, 4, StandardCharsets.US_ASCII).equals("WEBP"))
-            return "image/webp";
-        return "application/octet-stream";
+        return ImageFormat.mimeTypeOf(data, "application/octet-stream");
     }
 
     /*  ===== JSON of the models, built inside ChatLibrary#read =====  */

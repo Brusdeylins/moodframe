@@ -6,6 +6,7 @@ import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.service.provider.ApiHttpException;
 import art.moodframe.service.provider.GenerationJobInfo;
 import art.moodframe.service.provider.ProviderException;
+import art.moodframe.util.ImageFormat;
 import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -438,7 +439,7 @@ final class GeminiImageClient {
     private static void addGeminiImagePart(JSONArray parts, String base64Image) {
         JSONObject imagePart = new JSONObject();
         JSONObject inlineData = new JSONObject();
-        inlineData.put("mimeType", "image/png"); // Gemini accepts PNG format
+        inlineData.put("mimeType", ImageFormat.mimeTypeOfBase64(base64Image, "image/png"));
         inlineData.put("data", base64Image);
         imagePart.put("inline_data", inlineData);
         parts.put(imagePart);

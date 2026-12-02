@@ -308,6 +308,18 @@ class McpEditToolsTest {
                 found.path("notice").asText(), "without a language model, the notice says why, in English");
         assertEquals(palettes, colors.getAllStyles().size(), "nothing is stored");
         assertTrue(error("mood_from_image", "{\"image\":\"no-such-image\"}").contains("No image"));
+
+        /*  Every format MoodFrame reads, a CMYK JPEG too; a text file is refused with its reason in English  */
+        Path webp = Files.write(tempDir.resolve("harbor.webp"), java.util.Base64.getDecoder().decode(
+                art.moodframe.util.TestImages.WEBP_LOSSLESS));
+        assertFalse(call("mood_from_image", "{\"image\":" + JSON.writeValueAsString(webp.toString()) + "}")
+                .path("blocks").path("color").path("colors").isEmpty());
+        Path cmyk = art.moodframe.util.TestImages.cmykJpeg(tempDir.resolve("print.jpg"));
+        assertFalse(call("mood_from_image", "{\"image\":" + JSON.writeValueAsString(cmyk.toString()) + "}")
+                .path("blocks").path("color").path("colors").isEmpty());
+        Path text = Files.writeString(tempDir.resolve("notes.png"), "no image");
+        assertTrue(error("mood_from_image", "{\"image\":" + JSON.writeValueAsString(text.toString()) + "}")
+                .contains("is not an image format MoodFrame reads"));
     }
 
     /*  ===== Building blocks =====  */
@@ -465,6 +477,14 @@ class McpEditToolsTest {
         JsonNode generated = call("generate", "{\"chatId\":\"" + chatId + "\"," + order + "}");
         assertEquals(prompt, chats.findEntry(generated.path("entryId").asText()).getEnhancedPrompt());
         assertEquals(prompt, provider.sent.get(provider.sent.size() - 1).getPrompt());
+
+        /*  A reference converted for the provider leaves no file behind once it is sent  */
+        Path webp = Files.write(tempDir.resolve("reference.webp"), java.util.Base64.getDecoder().decode(
+                art.moodframe.util.TestImages.WEBP_LOSSLESS));
+        java.util.Set<Path> before = art.moodframe.util.TestImages.importedFiles();
+        call("generate", "{\"chatId\":\"" + chatId + "\",\"prompt\":\"a harbor\",\"model\":\"" + MODEL
+                + "\",\"referenceImages\":[" + JSON.writeValueAsString(webp.toString()) + "]}");
+        assertEquals(before, art.moodframe.util.TestImages.importedFiles());
     }
 
     @Test

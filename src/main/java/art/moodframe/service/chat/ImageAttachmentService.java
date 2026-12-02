@@ -2,15 +2,15 @@ package art.moodframe.service.chat;
 
 import art.moodframe.model.AttachedImage;
 import art.moodframe.net.IoExecutor;
+import art.moodframe.util.ImageImport;
+import art.moodframe.util.ImageSize;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
-import javax.imageio.ImageReader;
 import javax.imageio.ImageWriter;
-import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -38,9 +38,6 @@ public class ImageAttachmentService {
     /*  FLUX 3 rejects reference images above 16 megapixels (HTTP 400), larger ones are scaled down  */
     static final long MAX_PIXELS = 16_000_000L;
 
-    // Supported image formats
-    private static final String[] SUPPORTED_EXTENSIONS = {"png", "jpg", "jpeg", "webp"};
-    
     /**
      * Creates an AttachedImage from a file within the default size limit, see {@link #createAttachment(File, long)}.
      *
@@ -54,13 +51,14 @@ public class ImageAttachmentService {
     }
 
     /**
-     * Creates an AttachedImage from a file with full validation and metadata extraction.
+     * Creates an AttachedImage from a file of any format MoodFrame reads, taken in by {@link ImageImport}.
      * This method performs synchronous operations and should be called from a background thread.
      *
      * @param file        the image file to attach
      * @param maxFileSize the file size limit of the provider in bytes; a larger image is attached as a JPEG copy
      * @return the AttachedImage instance with metadata
-     * @throws IOException if file processing fails
+     * @throws IOException if file processing fails, an {@link art.moodframe.util.ImageImportException} if the file is
+     *                     no image MoodFrame reads, too large or unreadable
      * @throws IllegalArgumentException if file is invalid
      */
     public AttachedImage createAttachment(File file, long maxFileSize) throws IOException, IllegalArgumentException {
@@ -71,61 +69,43 @@ public class ImageAttachmentService {
         if (!file.isFile()) {
             throw new IllegalArgumentException("Path is not a file");
         }
-        
-        // Validate file extension
-        String fileName = file.getName();
-        String extension = getFileExtension(fileName).toLowerCase();
-        if (!isSupportedFormat(extension)) {
-            throw new IllegalArgumentException(
-                "Unsupported file format '" + extension + "'. Supported formats: PNG, JPEG, WebP");
-        }
 
-        /*  Too large (e.g. a 4K PNG) or too many pixels: attach a JPEG copy within the limits  */
-        File source = file;
-        if (file.length() > maxFileSize || pixelsOf(file) > MAX_PIXELS)
-            file = shrinkToLimit(file, maxFileSize);
-
-        // Create initial AttachedImage
-        AttachedImage attachment = new AttachedImage(file);
-        attachment.setSourceFile(source);
-        
-        // Extract image dimensions
+        /*  Every format becomes a PNG or JPEG standing upright; too large (e.g. a 4K PNG) or too many pixels for the
+            provider: a JPEG copy within its limits  */
+        ImageImport.Imported imported = ImageImport.normalize(file.toPath());
         try {
-            BufferedImage bufferedImage = ImageIO.read(file);
-            if (bufferedImage == null) {
-                throw new IllegalArgumentException("Cannot read image file - invalid or corrupted");
-            }
-            
-            attachment.setWidth(bufferedImage.getWidth());
-            attachment.setHeight(bufferedImage.getHeight());
-            
-        } catch (IOException e) {
-            throw new IOException("Failed to read image dimensions: " + e.getMessage(), e);
+            File normalized = imported.file().toFile();
+            File attached = normalized;
+            if (normalized.length() > maxFileSize || (long) imported.width() * imported.height() > MAX_PIXELS)
+                attached = shrinkToLimit(normalized, maxFileSize);
+
+            AttachedImage attachment = new AttachedImage(attached);
+            attachment.setSourceFile(normalized);
+            attachment.setTemporary(imported.converted());
+            ImageSize size = attached == normalized ? new ImageSize(imported.width(), imported.height())
+                    : ImageSize.read(attached.toPath());
+            if (size == null)
+                throw new IOException("Failed to read the size of " + attached.getName());
+            attachment.setWidth(size.width());
+            attachment.setHeight(size.height());
+            return attachment;
         }
-        
-        return attachment;
+        catch (IOException | RuntimeException e) {
+            imported.discard();
+            throw e;
+        }
     }
 
     /**
-     * Gets the pixel count of an image from its header, without decoding it.
+     * Deletes the image of an attachment as imported once nothing needs it any more, if MoodFrame wrote it (converted
+     * or pasted, see {@link AttachedImage#isTemporary()}); a file of the user stays. Reads the disk, so it runs off
+     * the JavaFX thread.
      *
-     * @param file the image file
-     * @return width times height, 0 if the header cannot be read
+     * @param attachment the attachment let go
      */
-    private static long pixelsOf(File file) throws IOException {
-        try (ImageInputStream input = ImageIO.createImageInputStream(file)) {
-            var readers = input == null ? null : ImageIO.getImageReaders(input);
-            if (readers == null || !readers.hasNext())
-                return 0;
-            ImageReader reader = readers.next();
-            try {
-                reader.setInput(input);
-                return (long) reader.getWidth(0) * reader.getHeight(0);
-            }
-            finally {
-                reader.dispose();
-            }
-        }
+    public void discard(AttachedImage attachment) {
+        if (attachment.isTemporary())
+            ImageImport.discard(attachment.getSourceFile().toPath());
     }
 
     /**
@@ -233,26 +213,6 @@ public class ImageAttachmentService {
     }
     
     /**
-     * Checks if a file extension is supported.
-     * 
-     * @param extension the file extension (without dot)
-     * @return true if supported
-     */
-    public boolean isSupportedFormat(String extension) {
-        if (extension == null || extension.isEmpty()) {
-            return false;
-        }
-        
-        String lowerExt = extension.toLowerCase();
-        for (String supported : SUPPORTED_EXTENSIONS) {
-            if (supported.equals(lowerExt)) {
-                return true;
-            }
-        }
-        return false;
-    }
-    
-    /**
      * Convenience method for attaching an image file (for drag and drop).
      * Combines createAttachment and encodeToBase64 in one synchronous call.
      * 
@@ -265,22 +225,5 @@ public class ImageAttachmentService {
         AttachedImage attachment = createAttachment(file, maxFileSize);
         encodeToBase64(attachment);
         return attachment;
-    }
-    
-    /**
-     * Extracts file extension from filename.
-     * 
-     * @param fileName the filename
-     * @return the file extension without the dot
-     */
-    private String getFileExtension(String fileName) {
-        if (fileName == null || fileName.isEmpty()) {
-            return "";
-        }
-        int lastDotIndex = fileName.lastIndexOf('.');
-        if (lastDotIndex == -1 || lastDotIndex == fileName.length() - 1) {
-            return "";
-        }
-        return fileName.substring(lastDotIndex + 1);
     }
 }

@@ -94,6 +94,7 @@ import art.moodframe.ui.SplashScreen;
 import art.moodframe.ui.component.DialogButtons;
 import art.moodframe.ui.support.ThemeManager;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageImport;
 import art.moodframe.util.Secrets;
 
 /**
@@ -201,14 +202,18 @@ public class MoodframeApplication extends Application {
 
     /**
      * Starts the services of the library once, before anything uses them: the blocks, palettes and moods of the
-     * user named like a standard one get a free name; the moods last, as they refer to blocks and palettes.
+     * user named like a standard one get a free name; the moods last, as they refer to blocks and palettes. First the
+     * image import cleans up the converted images of earlier runs (and puts the JPEG reader of the JDK first), last
+     * the saved images that the image import changes (WebP, rotated or CMYK photos) are taken in again.
      *
      * @param services the registered services
      */
     private static void startLibrary(ServiceFactory services) {
+        ImageImport.sweep();
         services.getService(PromptBlockService.class).start();
         services.getService(ColorStyleService.class).start();
         services.getService(MoodService.class).start();
+        services.getService(SavedImageService.class).start();
     }
 
     /**

@@ -55,7 +55,7 @@ public class ImageEncoder {
     // BFL API limitations
     private static final int MAX_DIMENSION = 2048;
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-    private static final String[] SUPPORTED_FORMATS = {"png", "jpg", "jpeg", "webp"};
+    private static final String[] SUPPORTED_FORMATS = {"png", "jpg", "jpeg"};
     
     /**
      * Encodes an image file to Base64 string for BFL API transmission.
@@ -183,8 +183,6 @@ public class ImageEncoder {
         
         if (fileName.endsWith(".png")) {
             return "png";
-        } else if (fileName.endsWith(".webp")) {
-            return "png"; // Convert WebP to PNG for better compatibility
         } else {
             return "jpeg"; // Default for JPG files
         }

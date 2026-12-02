@@ -121,6 +121,12 @@ dependencies {
     // AtlantaFX Modern Theme Framework
     implementation libs.atlantafx.base
 
+    // Image import: WebP and CMYK JPEG readers for ImageIO, SVG renderer, Exif orientation
+    implementation libs.imageio.webp
+    implementation libs.imageio.jpeg
+    implementation libs.jsvg
+    implementation libs.metadata.extractor
+
     // Testing
     testImplementation libs.bundles.testing
     testRuntimeOnly libs.openjfx.monocle

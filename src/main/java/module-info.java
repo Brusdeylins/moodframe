@@ -37,6 +37,12 @@ module art.moodframe {
     // AtlantaFX Modern Theme Framework
     requires atlantafx.base;
 
+    /*  Image import: the WebP and the CMYK JPEG reader of ImageIO (registered as services), SVG, Exif  */
+    requires com.twelvemonkeys.imageio.webp;
+    requires com.twelvemonkeys.imageio.jpeg;
+    requires com.github.weisj.jsvg;
+    requires com.drew.metadata;
+
     /*  Exported: only the root, for the JavaFX launcher, which creates the application class; no other module uses a
         type of the application, the reflection of FXML and Jackson on its fields needs the opens below  */
     exports art.moodframe;

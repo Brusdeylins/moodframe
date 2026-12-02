@@ -6,8 +6,12 @@ import art.moodframe.model.PromptBlock;
 import art.moodframe.service.brainstorm.BrainstormContext;
 import art.moodframe.service.brainstorm.MoodAnalysisService;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageImport;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,8 +19,10 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -24,6 +30,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Builds the dialog on the JavaFX thread without showing it and adopts what it found in an image. */
@@ -109,5 +117,35 @@ class MoodImageDialogTest {
     @Test
     void aLockedFieldIsNotAdopted() throws Exception {
         assertEquals(Set.of(), adopt(Set.of(Mood.Field.COLOR)).blocks().keySet());
+    }
+
+    /** A file still being taken in (e.g. an HEIC) when pixels are pasted is dropped once done, the pixels stay. */
+    @Test
+    void pastedPixelsWinOverAFileStillBeingTakenIn() throws Exception {
+        BrainstormContext context = new BrainstormContext(List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), "", List.of(), Set.of(), List.of(), List.of());
+        MoodAnalysisService service = new MoodAnalysisService(null, null, ConfigMocks.config());
+        MoodImageDialog dialog = onFx(() -> new MoodImageDialog(null, service, context, null, (result) -> { }));
+
+        /*  The file is taken in only once the pixels are shown  */
+        CountDownLatch pasted = new CountDownLatch(1);
+        AtomicReference<Path> late = new AtomicReference<>();
+        onFx(() -> dialog.load(() -> {
+            assertTrue(pasted.await(20, TimeUnit.SECONDS));
+            ImageImport.Imported imported = ImageImport.normalize(new BufferedImage(30, 30,
+                    BufferedImage.TYPE_INT_RGB), "late");
+            late.set(imported.file());
+            return imported;
+        }));
+        Image pixels = new Image(imageFile.toURI().toString());
+        assertTrue(onFx(() -> dialog.takePixels(pixels)));
+        pasted.countDown();
+
+        for (int i = 0; i < 400 && (late.get() == null || Files.exists(late.get())); i++)
+            Thread.sleep(50);
+        assertFalse(Files.exists(late.get()), "the late file is dropped");
+        assertSame(pixels, onFx(() -> ((ScrollPane) dialog.getScene().getRoot().lookup(".scroll-pane")).getContent()
+                .lookupAll("ImageView").stream().map(ImageView.class::cast).map(ImageView::getImage)
+                .filter(Objects::nonNull).findFirst().orElse(null)), "the pasted pixels stay");
     }
 }

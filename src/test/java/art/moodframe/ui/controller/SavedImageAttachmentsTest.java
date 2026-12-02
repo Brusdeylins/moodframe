@@ -9,6 +9,7 @@ import art.moodframe.service.library.SavedImageService;
 import art.moodframe.service.library.TestLibraryServices;
 import art.moodframe.ui.component.SavedImageChoice;
 import art.moodframe.ui.dialog.SavedImageManageDialog;
+import art.moodframe.ui.dialog.SavedImageSaveDialog;
 import art.moodframe.ui.support.StatusSink;
 import art.moodframe.util.I18nManager;
 import javafx.application.Platform;
@@ -187,6 +188,28 @@ class SavedImageAttachmentsTest {
             attachments.dispose();
             return null;
         });
+    }
+
+    /** The file an inspection converted goes once the library holds its copy; a file of the user stays. */
+    @Test
+    void theStoreDiscardsOnlyTheFileAnInspectionConverted() throws Exception {
+        SavedImageStore store = new SavedImageStore(savedImages, Runnable::run);
+        Path webp = Files.write(tempDir.resolve("harbor.webp"), java.util.Base64.getDecoder().decode(
+                art.moodframe.util.TestImages.WEBP_LOSSLESS));
+        SavedImageSaveDialog.Inspection converted = store.inspect(webp).get(20, TimeUnit.SECONDS);
+        assertTrue(converted.converted());
+        assertTrue(art.moodframe.util.TestImages.importedFiles().contains(converted.file()));
+        SavedImage harbor = store.save(converted.file(), "Harbor", "", "").get(20, TimeUnit.SECONDS).image();
+        store.discard(converted);
+        assertFalse(Files.exists(converted.file()), "the converted file goes");
+        assertTrue(Files.isRegularFile(savedImages.fileOf(harbor)), "the library keeps its copy");
+        assertTrue(savedImages.moveToTrash(harbor.id()), "out of the way of the other tests");
+
+        File png = image("pier.png", Color.CYAN);
+        SavedImageSaveDialog.Inspection own = store.inspect(png.toPath()).get(20, TimeUnit.SECONDS);
+        assertFalse(own.converted());
+        store.discard(own);
+        assertTrue(png.isFile() && Files.isRegularFile(webp), "the files of the user stay");
     }
 
     @Test

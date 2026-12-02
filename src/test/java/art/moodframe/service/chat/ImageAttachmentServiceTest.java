@@ -1,16 +1,22 @@
 package art.moodframe.service.chat;
 
 import art.moodframe.model.AttachedImage;
+import art.moodframe.util.ImageImportException;
+import art.moodframe.util.TestImages;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImageAttachmentServiceTest {
@@ -57,5 +63,58 @@ class ImageAttachmentServiceTest {
         AttachedImage attachment = new ImageAttachmentService().createAttachment(png);
 
         assertEquals(png, attachment.getImageFile());
+    }
+
+    /** A converted image is a file of MoodFrame, which goes once the attachment is let go; a file of the user stays. */
+    @Test
+    void discardDeletesOnlyTheConvertedFileOfAnAttachment() throws Exception {
+        ImageAttachmentService service = new ImageAttachmentService();
+        Path webp = Files.write(tempDir.resolve("kept.webp"), Base64.getDecoder().decode(TestImages.WEBP_LOSSLESS));
+        File png = tempDir.resolve("kept.png").toFile();
+        ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", png);
+
+        AttachedImage converted = service.attachImage(webp.toFile(), ImageAttachmentService.DEFAULT_MAX_FILE_SIZE);
+        assertTrue(converted.isTemporary());
+        assertTrue(TestImages.importedFiles().contains(converted.getSourceFile().toPath()));
+        service.discard(converted);
+        assertFalse(converted.getSourceFile().exists(), "the converted file goes");
+
+        AttachedImage own = service.attachImage(png, ImageAttachmentService.DEFAULT_MAX_FILE_SIZE);
+        assertFalse(own.isTemporary());
+        service.discard(own);
+        assertTrue(png.isFile() && webp.toFile().isFile(), "the files of the user stay");
+    }
+
+    @Test
+    void attachesEveryFormatAsPngOrJpegStandingUpright() throws Exception {
+        ImageAttachmentService service = new ImageAttachmentService();
+        File gif = tempDir.resolve("drawing.gif").toFile();
+        ImageIO.write(new BufferedImage(30, 10, BufferedImage.TYPE_BYTE_INDEXED), "gif", gif);
+        Path webp = Files.write(tempDir.resolve("lossless.webp"), Base64.getDecoder().decode(TestImages.WEBP_LOSSLESS));
+        Path svg = Files.writeString(tempDir.resolve("logo.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" "
+                + "width=\"20\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg>");
+
+        AttachedImage drawing = service.attachImage(gif, ImageAttachmentService.DEFAULT_MAX_FILE_SIZE);
+        assertTrue(drawing.isValid());
+        assertEquals("image/png", drawing.getMimeType());
+        assertTrue(drawing.getSourceFile().getName().endsWith("drawing.png"), "the image as taken in");
+        assertEquals(30, drawing.getWidth());
+        assertEquals("image/png", service.attachImage(webp.toFile(), ImageAttachmentService.DEFAULT_MAX_FILE_SIZE)
+                .getMimeType());
+        AttachedImage logo = service.attachImage(svg.toFile(), ImageAttachmentService.DEFAULT_MAX_FILE_SIZE);
+        assertEquals(2048, logo.getWidth());
+        assertEquals(1024, logo.getHeight());
+
+        AttachedImage photo = service.attachImage(TestImages.rotatedJpeg(tempDir.resolve("photo.jpg"), 40, 20).toFile(),
+                ImageAttachmentService.DEFAULT_MAX_FILE_SIZE);
+        assertEquals(20, photo.getWidth(), "upright");
+        assertEquals("image/jpeg", photo.getMimeType());
+        AttachedImage cmyk = service.attachImage(TestImages.cmykJpeg(tempDir.resolve("print.jpg")).toFile(),
+                ImageAttachmentService.DEFAULT_MAX_FILE_SIZE);
+        assertEquals(3, ImageIO.read(cmyk.getImageFile()).getColorModel().getNumComponents(), "RGB");
+
+        File text = Files.writeString(tempDir.resolve("notes.png"), "no image").toFile();
+        assertEquals(ImageImportException.Reason.UNSUPPORTED, assertThrows(ImageImportException.class,
+                () -> service.attachImage(text, ImageAttachmentService.DEFAULT_MAX_FILE_SIZE)).reason());
     }
 }
