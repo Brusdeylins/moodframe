@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * The progress circle never flashes: a fast import shows none, a slow one shows it after the show delay, and once shown
@@ -37,17 +38,15 @@ class BusyCircleTest {
     @Test
     void aFastImportShowsNoCircle() throws Exception {
         StackPane area = new StackPane();
-        BusyCircle circle = onFx(() -> new BusyCircle(area));
+        BusyCircle circle = onFx(() -> new BusyCircle(area, 2000, 500));
+
+        /*  ended within the show delay, however slow the machine: no circle, also after the delay  */
         onFx(() -> {
             circle.start();
-            return null;
-        });
-        Thread.sleep(BusyCircle.SHOW_DELAY_MILLIS / 3);
-        onFx(() -> {
             circle.stop();
             return null;
         });
-        Thread.sleep(BusyCircle.SHOW_DELAY_MILLIS * 2);
+        Thread.sleep(2500);
         assertFalse(onFx(circle::isShowing));
         assertEquals(0, (int) onFx(() -> area.getChildren().size()), "nothing in the scene while idle");
     }
@@ -55,13 +54,12 @@ class BusyCircleTest {
     @Test
     void aSlowImportShowsTheCircleAtLeastTheMinimumTime() throws Exception {
         StackPane area = new StackPane();
-        BusyCircle circle = onFx(() -> new BusyCircle(area));
+        BusyCircle circle = onFx(() -> new BusyCircle(area, 50, 2000));
         onFx(() -> {
             circle.start();
             return null;
         });
-        Thread.sleep(BusyCircle.SHOW_DELAY_MILLIS + 200);
-        assertTrue(onFx(circle::isShowing));
+        waitUntil(() -> onFx(circle::isShowing));
         ProgressIndicator shown = onFx(() -> (ProgressIndicator) area.getChildren().get(0));
         assertTrue(onFx(shown::isIndeterminate));
         assertEquals(16.0, onFx(shown::getMaxWidth));
@@ -72,14 +70,27 @@ class BusyCircleTest {
             return null;
         });
         assertTrue(onFx(circle::isShowing), "no flash");
-        Thread.sleep(BusyCircle.MIN_SHOW_MILLIS + 300);
-        assertFalse(onFx(circle::isShowing));
-        assertEquals(0, (int) onFx(() -> area.getChildren().size()), "removed from the scene");
+        waitUntil(() -> onFx(() -> !circle.isShowing() && area.getChildren().isEmpty()));
     }
 
     private static <T> T onFx(Callable<T> step) throws Exception {
         FutureTask<T> task = new FutureTask<>(step);
         Platform.runLater(task);
         return task.get(20, TimeUnit.SECONDS);
+    }
+
+    /*  waits until a condition holds; a failing check counts as not yet  */
+    private static void waitUntil(Callable<Boolean> condition) throws Exception {
+        for (int i = 0; i < 400; i++) {
+            try {
+                if (condition.call())
+                    return;
+            }
+            catch (Exception notYet) {
+                /*  e.g. a step the JavaFX thread did not answer yet  */
+            }
+            Thread.sleep(50);
+        }
+        fail("the condition did not hold in time");
     }
 }

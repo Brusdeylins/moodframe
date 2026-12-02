@@ -249,7 +249,6 @@ class MultiImageAttachmentPanelTest {
 
         onFx(() -> panel.attachImageToSlot(0, one));
         assertTrue(onFx(panel::isBusy), "busy at once, also before the circle shows");
-        assertFalse(onFx(() -> panel.imageSlots.get(0).showsBusyCircle()), "no circle before the show delay");
         waitUntil(() -> onFx(() -> panel.imageSlots.get(0).showsBusyCircle()));
         assertTrue(onFx(() -> pasteButton(panel).isDisabled()), "the paste button waits");
 

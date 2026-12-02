@@ -23,8 +23,8 @@ public final class BusyCircle {
     private static final double SIZE = 16.0;
 
     private final StackPane area;
-    private final PauseTransition delay = new PauseTransition(Duration.millis(SHOW_DELAY_MILLIS));
-    private final PauseTransition minimum = new PauseTransition(Duration.millis(MIN_SHOW_MILLIS));
+    private final PauseTransition delay;
+    private final PauseTransition minimum;
 
     /*  the circle in the area, null while none is shown; whether the busy span still runs  */
     private ProgressIndicator circle;
@@ -36,7 +36,21 @@ public final class BusyCircle {
      * @param area the area, e.g. the square of an attached image
      */
     public BusyCircle(StackPane area) {
+        this(area, SHOW_DELAY_MILLIS, MIN_SHOW_MILLIS);
+    }
+
+    /**
+     * Takes the area and the spans of the circle; for the tests, whose spans must not depend on the speed of the
+     * machine.
+     *
+     * @param area            the area the circle is centered in
+     * @param showDelayMillis how long an import runs before the circle appears
+     * @param minShowMillis   how long a circle that appeared stays at least
+     */
+    BusyCircle(StackPane area, long showDelayMillis, long minShowMillis) {
         this.area = area;
+        delay = new PauseTransition(Duration.millis(showDelayMillis));
+        minimum = new PauseTransition(Duration.millis(minShowMillis));
         delay.setOnFinished((event) -> show());
         minimum.setOnFinished((event) -> {
             if (!running)

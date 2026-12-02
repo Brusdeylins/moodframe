@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.8 (unreleased)
+
+### IMPROVEMENT
+- Attachments: while an image is taken in (HEIC/AVIF conversion, shrinking to the limit of the provider, reading the
+  clipboard), the attachment slot and the image area of Mood from image show a progress circle in the accent color,
+  only after a short delay and then without flashing; an attached image being replaced stays dimmed until the new one
+  is in, and stays if that fails; meanwhile file, drop, paste, "Saved" (also from its manage dialog), the edit pencil,
+  the full "Reuse" and "Adopt" of the brainstorm take nothing, nothing can be sent and Mood from image cannot be
+  applied; a model change that takes no images or leaves no room for the image, and closing Mood from image, drop the
+  running import
+
 ## 2.1.7 (2026-12-02)
 
 ### IMPROVEMENT
