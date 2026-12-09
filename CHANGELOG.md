@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 2.1.9 (unreleased)
+## 2.1.9 (2026-12-09)
 
 ### FEATURE
 - Models: Nano Banana 3 (Gemini) at 1K, 2K, 4K and 8K, with the extended aspect ratios, up to 14 reference images and
