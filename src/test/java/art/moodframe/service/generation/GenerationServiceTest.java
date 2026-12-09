@@ -18,6 +18,7 @@ import art.moodframe.model.PromptBlock;
 import art.moodframe.model.SavedImage;
 import art.moodframe.service.chat.ChatHistoryService;
 import art.moodframe.service.chat.ChatLibrary;
+import art.moodframe.service.chat.ThumbnailManager;
 import art.moodframe.service.library.LibraryEvents;
 import art.moodframe.service.library.MoodService;
 import art.moodframe.service.library.PromptBlockService;
@@ -56,6 +57,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -512,5 +514,51 @@ class GenerationServiceTest {
         assertTrue(submission.submitted().isCompletedExceptionally());
         verify(requests).markFailed(eq(submission.entry()), any());
         verify(requests, never()).submitImageGeneration(any(), any(), any());
+    }
+
+    @Test
+    void anUpscaleOfAnUnreadableSourceGoesOutAsOpaque() throws Exception {
+        ThumbnailManager thumbnails = mock(ThumbnailManager.class);
+        when(thumbnails.isTransparent("source.png")).thenThrow(new IllegalStateException("broken"));
+        GenerationService checking = new GenerationService(config, chats, null, requests,
+                MockProviders.preparing(config), thumbnails, Runnable::run);
+
+        GenerationService.Submission submission = checking.submit(action(EntryAction.Kind.UPSCALE, "4K"));
+        assertDoesNotThrow(() -> submission.submitted().get(10, TimeUnit.SECONDS));
+        ImageGenerationRequest request = sent().get(0);
+        assertEquals("UPSCALE", request.getTask());
+        assertNotEquals(Boolean.TRUE, request.getTransparentBackground());
+        verify(requests, never()).markFailed(any(), any());
+    }
+
+    @Test
+    void anUpscaleWhoseCheckIsRejectedFailsAndIsMarkedFailedOnce() {
+        java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
+        GenerationService closing = new GenerationService(config, chats, null, requests,
+                MockProviders.preparing(config), mock(ThumbnailManager.class),
+                (Runnable task) -> {
+                    if (tasks.getAndIncrement() > 0)
+                        throw new java.util.concurrent.RejectedExecutionException("closed");
+                    task.run();
+                });
+
+        GenerationService.Submission submission = assertDoesNotThrow(() -> closing.submit(
+                action(EntryAction.Kind.UPSCALE, "4K")));
+        assertTrue(submission.stored().isDone());
+        assertFalse(submission.stored().isCompletedExceptionally(), "the entry is stored");
+        assertTrue(submission.submitted().isCompletedExceptionally());
+        verify(requests, times(1)).markFailed(eq(submission.entry()), any());
+        verify(requests, never()).submitImageGeneration(any(), any(), any());
+    }
+
+    @Test
+    void aHandOffThatThrowsFailsItsFutureAndIsMarkedFailedOnce() {
+        when(requests.submitImageGeneration(any(), any(), any()))
+                .thenThrow(new java.util.concurrent.RejectedExecutionException("closed"));
+
+        GenerationService.Submission submission = assertDoesNotThrow(() -> service.submit(order("FLUX2_PRO",
+                WIDE_2K)));
+        assertTrue(submission.submitted().isCompletedExceptionally());
+        verify(requests, times(1)).markFailed(eq(submission.entry()), any());
     }
 }

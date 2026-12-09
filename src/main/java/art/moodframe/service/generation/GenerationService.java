@@ -456,16 +456,39 @@ public class GenerationService {
         });
 
         /*  "Upscale" keeps the transparency of its source, whatever the switch shows: its pixels are read on the store
-            thread after the entry is stored, never on the calling one  */
+            thread after the entry is stored, never on the calling one; an unreadable source goes out as opaque  */
         EntryAction action = order.action();
         CompletableFuture<Void> ready = action != null && action.kind() == EntryAction.Kind.UPSCALE
-                ? stored.thenRunAsync(() -> request.setTransparentBackground(thumbnails != null
-                        && thumbnails.isTransparent(action.sourcePath())), store)
+                ? stored.thenRunAsync(() -> {
+                    try {
+                        request.setTransparentBackground(thumbnails != null
+                                && thumbnails.isTransparent(action.sourcePath()));
+                    }
+                    catch (RuntimeException failure) {
+                        logger.warn("Cannot read the transparency of the source {} of the entry {}, upscaled as opaque",
+                                action.sourcePath(), entry.getId(), failure);
+                        request.setTransparentBackground(false);
+                    }
+                }, store)
                 : stored;
+        ready.exceptionally((Throwable failure) -> {
+            if (!stored.isCompletedExceptionally())
+                requests.markFailed(entry, failure);
+            return null;
+        });
 
-        /*  A failed submission is stored as failed with the reason by the requests, whose listeners finish the entry  */
+        /*  Each failure is marked once: a failed storing above, a failed ready stage or a throwing hand-off here, a
+            failed returned submission by the requests; the listeners of the requests finish the entry  */
         CompletableFuture<Void> submitted = ready
-                .thenCompose((Void done) -> requests.submitImageGeneration(request, entry, order.attachment()))
+                .thenCompose((Void done) -> {
+                    try {
+                        return requests.submitImageGeneration(request, entry, order.attachment());
+                    }
+                    catch (RuntimeException failure) {
+                        requests.markFailed(entry, failure);
+                        return CompletableFuture.<Void>failedFuture(failure);
+                    }
+                })
                 .whenComplete((Void done, Throwable throwable) -> {
                     if (throwable == null)
                         logger.debug("Request submitted to {} for prompt: {}", provider.getDisplayName(), prompt);
