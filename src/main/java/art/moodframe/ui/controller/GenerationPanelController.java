@@ -7,6 +7,7 @@ import art.moodframe.model.EntryAction;
 import art.moodframe.model.GenerationCost;
 import art.moodframe.model.GenerationModel;
 import art.moodframe.service.chat.ImageAttachmentService;
+import art.moodframe.service.generation.EntryActions;
 import art.moodframe.service.generation.GenerationService;
 import art.moodframe.service.generation.ModelLabels;
 import art.moodframe.service.library.SavedImageService;
@@ -14,6 +15,7 @@ import art.moodframe.service.provider.ProviderRegistry;
 import art.moodframe.ui.dialog.TrashWindow;
 import art.moodframe.ui.support.StatusSink;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageSize;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyStringProperty;
@@ -572,39 +574,66 @@ public class GenerationPanelController {
     }
 
     /**
+     * What "Reuse" of a chat entry took over of its saved images and its action.
+     *
+     * @param missing       how many saved images of the entry are no longer in use
+     * @param sourceMissing whether the source image of its action is gone, so the action is not taken over
+     * @param actionDropped whether its action is not taken over, only its source image, as no resolution is allowed
+     *                      for it (an upscale of an 8K image)
+     * @param target        the resolution allowed for its action, which the resolution choice takes; null without
+     * @since 2.1.9
+     */
+    public record Reused(int missing, boolean sourceMissing, boolean actionDropped, String target) {
+    }
+
+    /**
      * Chooses the model of a chat entry, as long as it is offered, and attaches its saved images again; an entry of
-     * "Cut out" or "Upscale" attaches its source image, so the next order carries out its action again.
+     * "Cut out" or "Upscale" attaches its source image of the library, so the next order carries out its action again
+     * at the resolution allowed for the source (see {@link EntryActions#allowedTarget}).
      *
      * @param entry the chat entry
-     * @return how many saved images of the entry (and its source image) are no longer in use
+     * @return what was taken over
      */
-    public int reuse(ChatEntry entry) {
+    public Reused reuse(ChatEntry entry) {
         reuseModel(entry);
         int missing = attachments.reattach(entry.getSavedImageIds());
-        reusedAction = entry.getAction();
-        File source = reusedAction != null && reusedAction.sourcePath() != null
-                ? new File(reusedAction.sourcePath()) : null;
-        if (reusedAction != null && (source == null || !source.exists() || !attachments.attach(source))) {
-            reusedAction = null;
-            missing++;
-        }
-        return missing;
+        EntryAction action = entry.getAction();
+        reusedAction = null;
+        reusedSource = null;
+        if (action == null)
+            return new Reused(missing, false, false, null);
+        File source = action.sourcePath() != null ? new File(action.sourcePath()) : null;
+        ImageSize size = source != null && source.isFile() ? ImageSize.read(source.toPath()) : null;
+        if (size == null)
+            return new Reused(missing, true, false, null);
+        if (!attachments.attach(source))
+            return new Reused(missing + 1, false, false, null);
+        String target = EntryActions.allowedTarget(action.kind(), size, action.target());
+        if (target == null)
+            return new Reused(missing, false, true, null);
+        reusedAction = action;
+        reusedSource = source;
+        return new Reused(missing, false, false, target);
     }
 
     /**
      * Gets the action "Reuse" took over, which the order carries out again as long as the prompt is its fixed prompt,
-     * one image is attached and Nano Banana 3 is chosen: on the attached image, at the chosen resolution.
+     * its source image of the library is the only one attached and Nano Banana 3 is chosen at a resolution allowed for
+     * the source: on that image, at the chosen resolution.
      *
      * @param prompt the prompt of the order
-     * @return the action, null for a generation
+     * @return the action with the source image of the library, null for a generation
      */
     public EntryAction actionToSend(String prompt) {
         GenerationModel model = selectedModel();
-        File image = attachments.first();
         if (reusedAction == null || !reusedAction.kind().prompt().equals(prompt) || attachments.count() != 1
-                || image == null || model == null || !model.supportsUpscale())
+                || !reusedSource.equals(attachments.firstOrigin()) || model == null || !model.supportsUpscale())
             return null;
-        return new EntryAction(reusedAction.kind(), model.getResolutionLabel(), image.getPath());
+        ImageSize size = ImageSize.read(reusedSource.toPath());
+        String target = model.getResolutionLabel();
+        if (size == null || !target.equals(EntryActions.allowedTarget(reusedAction.kind(), size, target)))
+            return null;
+        return new EntryAction(reusedAction.kind(), target, reusedSource.getPath());
     }
 
     /** Releases the attachment panel, which watches the clipboard. */
@@ -612,8 +641,9 @@ public class GenerationPanelController {
         attachments.dispose();
     }
 
-    /*  the action of an entry "Reuse" took over, see actionToSend; null for none  */
+    /*  the action of an entry "Reuse" took over and its source image of the library, see actionToSend; else null  */
     private EntryAction reusedAction;
+    private File reusedSource;
 
     /** Restores the remembered model and the remembered fields of the models. */
     private void loadSelections() {

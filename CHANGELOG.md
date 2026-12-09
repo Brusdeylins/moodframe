@@ -14,7 +14,8 @@ All notable changes to this project will be documented in this file.
 - Gemini: "Transparent background" makes Nano Banana 3 deliver a PNG with alpha; the full view shows it over a
   checkerboard, thumbnails over the background of the theme, the download keeps the file as it is
 - Full view: "Cut out" frees the subject on a transparent background and "Upscale" enlarges the image to 2K, 4K or
-  8K, both with Nano Banana 3 and a Gemini API key; the entry shows the action and "Reuse" takes it over
+  8K, both with Nano Banana 3 and a Gemini API key; the entry shows the action and "Reuse" takes it over with its
+  source image of the library, at the resolution the full view allows for it
 - MCP: `generate` takes `transparentBackground` and `imageSearch`, `thinkingLevel` takes minimal, medium and high
 
 ### IMPROVEMENT

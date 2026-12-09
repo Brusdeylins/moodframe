@@ -131,4 +131,29 @@ class ImageAttachmentServiceTest {
         assertTrue(read.getColorModel().hasAlpha());
         assertEquals(0, read.getRGB(0, 0) >>> 24, "the transparent background stays transparent");
     }
+
+    /** Only transparent pixels keep a PNG: an opaque RGBA PNG over the limit becomes a JPEG at full size. */
+    @Test
+    void anOpaqueRgbaPngShrinksAsAJpegAndATransparentOneStaysAPng() throws Exception {
+        BufferedImage image = new BufferedImage(200, 150, BufferedImage.TYPE_INT_ARGB);
+        Random random = new Random(1);
+        for (int y = 0; y < image.getHeight(); y++)
+            for (int x = 0; x < image.getWidth(); x++)
+                image.setRGB(x, y, 0xff000000 | random.nextInt(0x1000000));
+        File opaque = tempDir.resolve("opaque.png").toFile();
+        ImageIO.write(image, "png", opaque);
+        assertTrue(ImageIO.read(opaque).getColorModel().hasAlpha(), "an RGBA PNG");
+
+        File shrunk = new ImageAttachmentService().shrinkToLimit(opaque, opaque.length() - 1);
+        assertTrue(shrunk.getName().endsWith(".jpg"), shrunk.getName());
+        BufferedImage read = ImageIO.read(shrunk);
+        assertEquals(200, read.getWidth(), "at full size");
+        assertEquals(150, read.getHeight());
+
+        image.setRGB(0, 0, 0x00ffffff);
+        File transparent = tempDir.resolve("transparent.png").toFile();
+        ImageIO.write(image, "png", transparent);
+        File kept = new ImageAttachmentService().shrinkToLimit(transparent, transparent.length() - 1);
+        assertTrue(kept.getName().endsWith(".png"), kept.getName());
+    }
 }

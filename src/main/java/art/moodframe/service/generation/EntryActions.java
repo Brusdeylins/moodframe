@@ -76,6 +76,25 @@ public final class EntryActions {
     }
 
     /**
+     * Gets the resolution an action orders for a source, as the full view offers it: "Upscale" one of
+     * {@link #UPSCALE_TARGETS} it {@link #upscales}, else the smallest of them it does; "Cut out" one up to
+     * {@link EntryAction#MAX_CUT_OUT}, else the closest of them.
+     *
+     * @param kind   the action
+     * @param source the pixel size of the source image
+     * @param target the resolution wanted, for example the one of a reused entry (may be null)
+     * @return the target itself if it is allowed, else the closest allowed one; null for an upscale without one
+     */
+    public static String allowedTarget(EntryAction.Kind kind, ImageSize source, String target) {
+        if (kind == EntryAction.Kind.CUT_OUT)
+            return ModelFamilies.nearest(target, CUT_OUT_TARGETS);
+        if (UPSCALE_TARGETS.contains(target) && upscales(source, target))
+            return target;
+        return UPSCALE_TARGETS.stream().filter((String candidate) -> upscales(source, candidate)).findFirst()
+                .orElse(null);
+    }
+
+    /**
      * Builds the order of an action: the fixed prompt, Nano Banana 3 at the target resolution, the aspect ratio of
      * the source and the source as reference image; no thinking level (the API default), as for any order with an
      * attached image.

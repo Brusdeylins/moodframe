@@ -20,6 +20,7 @@ public class AttachedImage {
     private int height;
     private String base64Data;
     private File sourceFile;
+    private File originFile;
     private String savedImageId;
     private boolean temporary;
 
@@ -211,6 +212,27 @@ public class AttachedImage {
      */
     public void setSourceFile(File sourceFile) {
         this.sourceFile = sourceFile;
+    }
+
+    /**
+     * Gets the file the image was attached from, e.g. an image of the library, of which the image as imported and
+     * the image file may be converted or shrunk copies.
+     *
+     * @return the file attached, null if not known
+     * @since 2.1.9
+     */
+    public File getOriginFile() {
+        return originFile;
+    }
+
+    /**
+     * Sets the file the image was attached from.
+     *
+     * @param originFile the file attached
+     * @since 2.1.9
+     */
+    public void setOriginFile(File originFile) {
+        this.originFile = originFile;
     }
 
     /**

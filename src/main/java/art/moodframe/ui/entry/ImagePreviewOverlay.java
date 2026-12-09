@@ -1,6 +1,7 @@
 package art.moodframe.ui.entry;
 
 import art.moodframe.config.ApplicationConfig;
+import art.moodframe.model.EntryAction;
 import art.moodframe.service.generation.EntryActions;
 import art.moodframe.ui.support.FxI18n;
 import art.moodframe.ui.support.ThemeManager;
@@ -1052,7 +1053,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         for (String target : EntryActions.UPSCALE_TARGETS) {
             MenuItem item = new MenuItem(I18nManager.getText("preview.upscale.target", target,
                     I18nManager.formatCost(EntryActions.model(target).getPricePerImage())));
-            item.setDisable(!EntryActions.upscales(size, target));
+            item.setDisable(!target.equals(EntryActions.allowedTarget(EntryAction.Kind.UPSCALE, size, target)));
             item.setOnAction(e -> {
                 if (onUpscaleRequested != null) {
                     onUpscaleRequested.accept(path, target);

@@ -93,9 +93,10 @@ final class GenerationAttachments {
     private StatusSink status;
     private Host host;
 
-    /*  the first of the attached images, null without, and whether it is a saved image  */
+    /*  the first of the attached images, null without, whether it is a saved image, the file it was attached from  */
     private File attachedImageFile;
     private boolean firstSaved;
+    private File firstOrigin;
 
     private MultiImageAttachmentPanel multiImagePanel;
 
@@ -136,6 +137,11 @@ final class GenerationAttachments {
     /** @return the first attached image, null without */
     File first() {
         return attachedImageFile;
+    }
+
+    /** @return the file the first attached image was attached from (it may be a converted or shrunk copy of it) */
+    File firstOrigin() {
+        return attachedImageFile != null ? firstOrigin : null;
     }
 
     /** @return the panel of the image squares, null before the set-up */
@@ -249,6 +255,7 @@ final class GenerationAttachments {
             // The first image is the one whose aspect ratio the frame may take
             attachedImageFile = images != null && !images.isEmpty() ? images.get(0).getImageFile() : null;
             firstSaved = attachedImageFile != null && images.get(0).getSavedImageId() != null;
+            firstOrigin = attachedImageFile != null ? images.get(0).getOriginFile() : null;
 
             // Filter models based on current image count
             int imageCount = images != null ? (int) images.stream().filter(img -> img != null).count() : 0;

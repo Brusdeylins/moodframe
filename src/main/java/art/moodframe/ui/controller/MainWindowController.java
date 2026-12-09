@@ -771,8 +771,17 @@ public class MainWindowController implements I18nChangeListener {
                 return;
             }
             try {
-                chatViewController.addEntry(generationService.submit(order).entry());
+                GenerationService.Submission submission = generationService.submit(order);
+                chatViewController.addEntry(submission.entry());
                 statusBarController.status(I18nManager.getText("status.processing.request"));
+
+                /*  a failed submission as for a sent prompt: its status, the selection of the chat back  */
+                submission.submitted().whenComplete((Void done, Throwable throwable) -> Platform.runLater(() -> {
+                    if (throwable == null)
+                        return;
+                    statusBarController.status(I18nManager.getText("status.request.failed"));
+                    chatViewController.showSelection();
+                }));
             }
             catch (GenerationService.GenerationException e) {
                 statusBarController.error(e.getFailure() == GenerationService.Failure.MISSING_KEY
@@ -870,15 +879,30 @@ public class MainWindowController implements I18nChangeListener {
             return;
         if (all || part == ChatEntryCard.Reuse.PROMPT)
             inputBar.setPrompt(entry.getUserPrompt());
-        int missing = all ? generationPanelController.reuse(entry) : 0;
+        GenerationPanelController.Reused reused = all ? generationPanelController.reuse(entry) : null;
         if (all || part == ChatEntryCard.Reuse.FRAME)
             moodFramePanelController.reuseFrame(entry);
+
+        /*  the resolution allowed for the source of an action, which the frame of the entry would overwrite  */
+        if (reused != null && reused.target() != null)
+            moodFramePanelController.setResolution(reused.target());
         if (all || part == ChatEntryCard.Reuse.MOOD)
             moodFramePanelController.reuseMood(entry);
         if (all)
-            statusBarController.status(missing > 0 ? I18nManager.getText("status.entry.reused.missing", missing)
-                    : I18nManager.getText("status.entry.reused"));
+            statusBarController.status(reusedStatus(entry, reused));
         inputBar.focusPrompt();
+    }
+
+    /*  the status of "Reuse": the source of an action gone (with the saved images gone), no resolution allowed for
+        it, saved images gone, or done  */
+    private static String reusedStatus(ChatEntry entry, GenerationPanelController.Reused reused) {
+        if (reused.sourceMissing())
+            return I18nManager.getText("status.entry.reused.source.missing",
+                    new File(entry.getAction().sourcePath()).getName(), reused.missing());
+        if (reused.actionDropped())
+            return I18nManager.getText("status.entry.reused.no.target");
+        return reused.missing() > 0 ? I18nManager.getText("status.entry.reused.missing", reused.missing())
+                : I18nManager.getText("status.entry.reused");
     }
 
     /**

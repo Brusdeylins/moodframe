@@ -81,6 +81,7 @@ public class ImageAttachmentService {
 
             AttachedImage attachment = new AttachedImage(attached);
             attachment.setSourceFile(normalized);
+            attachment.setOriginFile(file);
             attachment.setTemporary(imported.converted());
             ImageSize size = attached == normalized ? new ImageSize(imported.width(), imported.height())
                     : ImageSize.read(attached.toPath());
@@ -123,8 +124,9 @@ public class ImageAttachmentService {
         if (source == null)
             throw new IllegalArgumentException("Cannot read image file - invalid or corrupted");
 
-        /*  An image with alpha (a cut out) stays a PNG with its transparency, every other one becomes a JPEG on white  */
-        boolean alpha = source.getColorModel().hasAlpha();
+        /*  An image with transparent pixels (a cut out) stays a PNG with its transparency, every other one (also an
+            opaque RGBA PNG) becomes a JPEG on white  */
+        boolean alpha = ImageImport.hasAlpha(source);
         String format = alpha ? "png" : "jpg";
         double scale = Math.min(1.0, Math.sqrt((double) MAX_PIXELS / ((long) source.getWidth() * source.getHeight())));
         for (int attempt = 0; attempt < 5; attempt++) {

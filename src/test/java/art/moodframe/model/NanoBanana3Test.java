@@ -72,4 +72,17 @@ class NanoBanana3Test {
         assertEquals("4K", EntryActions.cutOutTarget(new ImageSize(8192, 8192)), "a cut out goes up to 4K");
         assertEquals(GenerationModel.NANO_BANANA3_4K, EntryActions.model("4K"));
     }
+
+    @Test
+    void allowsTheTargetOfTheFullViewOrItsClosestOne() {
+        ImageSize oneK = new ImageSize(1024, 1024);
+        assertEquals("4K", EntryActions.allowedTarget(EntryAction.Kind.UPSCALE, oneK, "4K"));
+        assertEquals("2K", EntryActions.allowedTarget(EntryAction.Kind.UPSCALE, oneK, "1K"), "the smallest larger one");
+        assertEquals("2K", EntryActions.allowedTarget(EntryAction.Kind.UPSCALE, oneK, "8K"), "8K needs the 2K tier");
+        assertEquals("8K", EntryActions.allowedTarget(EntryAction.Kind.UPSCALE, new ImageSize(4096, 2304), "8K"));
+        assertNull(EntryActions.allowedTarget(EntryAction.Kind.UPSCALE, new ImageSize(8192, 64), "8K"),
+                "nothing is larger than 8K");
+        assertEquals("4K", EntryActions.allowedTarget(EntryAction.Kind.CUT_OUT, oneK, "8K"), "a cut out up to 4K");
+        assertEquals("2K", EntryActions.allowedTarget(EntryAction.Kind.CUT_OUT, oneK, "2K"));
+    }
 }

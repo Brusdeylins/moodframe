@@ -9,6 +9,8 @@ import art.moodframe.model.ApiProvider;
 import art.moodframe.model.BrainstormSession;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
+import art.moodframe.model.EntryFrame;
 import art.moodframe.model.Frame;
 import art.moodframe.model.FrameGroup;
 import art.moodframe.model.GeneratedImage;
@@ -40,6 +42,7 @@ import art.moodframe.service.chat.ImageSizeCheck;
 import art.moodframe.service.chat.ImageTrashGroup;
 import art.moodframe.service.chat.ModelLock;
 import art.moodframe.service.chat.ThumbnailManager;
+import art.moodframe.service.generation.EntryActions;
 import art.moodframe.service.generation.GenerationService;
 import art.moodframe.service.generation.ModelLabels;
 import art.moodframe.service.generation.RequestResponseManager;
@@ -52,6 +55,7 @@ import art.moodframe.service.library.MoodService;
 import art.moodframe.service.library.PromptBlockService;
 import art.moodframe.service.library.SavedImageService;
 import art.moodframe.service.provider.GenerationJobInfo;
+import art.moodframe.service.provider.ProviderException;
 import art.moodframe.service.provider.ProviderRegistry;
 import art.moodframe.service.provider.bfl.BflApiService;
 import art.moodframe.service.provider.gemini.GeminiApiService;
@@ -72,6 +76,8 @@ import art.moodframe.ui.component.MultiImageAttachmentPanel;
 import art.moodframe.ui.panel.MoodFramePanelController;
 import art.moodframe.ui.support.ThemeManager;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.SyntheticPng;
+import art.moodframe.util.TestImages;
 import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.fxml.FXMLLoader;
@@ -129,6 +135,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -150,6 +157,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -1045,6 +1053,155 @@ class MainWindowFlowsTest {
         assertEquals(aspectRatio, controller.moodFramePanel().aspectRatio());
         assertEquals(frame.getId(), controller.moodFramePanel().chosenFrame().getId());
         assertEquals(mood.getId(), controller.moodFramePanel().chosenMood().getId());
+    }
+
+    /**
+     * "Reuse" of a cut out and an upscale attaches their source image of the library, though the panel attaches it as
+     * a temporary copy (a converted WebP, a shrunk image over 16 megapixels): the order stores the library image as
+     * its source, so "Reuse" of the new entry finds it after a restart, when the copies are gone; a source gone from
+     * the library attaches nothing and says so.
+     */
+    @Test
+    void reusingAnActionAttachesItsLibrarySourceAlsoAfterARestart() throws Exception {
+        Chat chat = createChat("Actions");
+        open(chat);
+        chooseGemini();
+        Path folder = Files.createDirectories(config.paths().images());
+        Path webp = Files.write(folder.resolve("lossless.webp"), Base64.getDecoder().decode(TestImages.WEBP_LOSSLESS));
+        Path large = SyntheticPng.gray(folder.resolve("large.png"), 4100, 4100);
+        MultiImageAttachmentPanel panel = controller.generationPanel().attachmentPanel();
+
+        for (EntryAction action : List.of(new EntryAction(EntryAction.Kind.CUT_OUT, "1K", webp.toString()),
+                new EntryAction(EntryAction.Kind.UPSCALE, "8K", large.toString()))) {
+            String prompt = action.kind().prompt();
+            reuseAndAttach(actionEntry(action, null), 1);
+            File copy = controller.generationPanel().attachedImage();
+            assertNotEquals(action.sourcePath(), copy.getPath(), "the panel attaches a temporary copy");
+            assertEquals(prompt, prompt().getText());
+            assertEquals(1, (int) onFx(() -> controller.generationPanel().imageCount()));
+            assertEquals(EntryActions.model(action.target()), controller.generationPanel().selectedModel());
+            assertEquals(action, onFx(() -> controller.generationPanel().actionToSend(prompt)),
+                    "the order takes the library image as its source");
+            assertEquals(I18nManager.getText("status.entry.reused"), status().getText());
+
+            /*  the order stores the library image; after a restart the copies are gone  */
+            ChatEntry sent = send(chat, prompt);
+            ChatEntry stored = repository.findChatEntryById(sent.getId()).orElseThrow();
+            assertEquals(action, stored.getAction());
+            onFxThread(panel::clearAllAttachments);
+            Files.deleteIfExists(copy.toPath());
+            reuseAndAttach(stored, 1);
+            assertEquals(action, onFx(() -> controller.generationPanel().actionToSend(prompt)));
+        }
+
+        /*  the source gone: nothing is attached for the action, the status bar names the source and the saved images
+            gone, too  */
+        ChatEntry cutOut = actionEntry(new EntryAction(EntryAction.Kind.CUT_OUT, "1K", webp.toString()), null);
+        Files.delete(webp);
+        reuseAndAttach(cutOut, 0);
+        assertEquals("Entry taken over without its action: the source image lossless.webp no longer exists",
+                status().getText());
+        assertNull(onFx(() -> controller.generationPanel().actionToSend(cutOut.getUserPrompt())));
+        cutOut.setSavedImageIds(List.of("gone"));
+        reuseAndAttach(cutOut, 0);
+        assertEquals("Entry taken over without its action: the source image lossless.webp no longer exists; 1 saved "
+                + "image(s) no longer exist either", status().getText());
+    }
+
+    /**
+     * "Reuse" of an action takes the resolution the full view allows for its source into the resolution choice, also
+     * over the one of a frame: an upscale beyond the source (8K only from the 2K tier), a cut out up to 4K. An upscale
+     * of an 8K image keeps prompt and image without the action; a resolution chosen afterwards that is not allowed
+     * orders a plain generation.
+     */
+    @Test
+    void reusingAnActionTakesTheResolutionAllowedForItsSource() throws Exception {
+        Chat chat = createChat("Targets");
+        open(chat);
+        chooseGemini();
+        Path folder = Files.createDirectories(config.paths().images());
+        String square = SyntheticPng.gray(folder.resolve("square.png"), 1024, 1024).toString();
+        String wide = SyntheticPng.gray(folder.resolve("wide.png"), 8192, 64).toString();
+        String upscale = EntryAction.Kind.UPSCALE.prompt();
+
+        reuseAndAttach(actionEntry(new EntryAction(EntryAction.Kind.UPSCALE, "1K", square), null), 1);
+        assertEquals("2K", controller.moodFramePanel().resolution(), "the smallest target beyond the source");
+        assertEquals(GenerationModel.NANO_BANANA3_2K, controller.generationPanel().selectedModel());
+        assertEquals(new EntryAction(EntryAction.Kind.UPSCALE, "2K", square),
+                onFx(() -> controller.generationPanel().actionToSend(upscale)));
+
+        /*  a resolution chosen afterwards: not allowed, a plain generation; allowed, the action  */
+        onFxThread(() -> controller.moodFramePanel().setResolution("1K"));
+        assertNull(onFx(() -> controller.generationPanel().actionToSend(upscale)));
+        onFxThread(() -> controller.moodFramePanel().setResolution("4K"));
+        assertEquals(new EntryAction(EntryAction.Kind.UPSCALE, "4K", square),
+                onFx(() -> controller.generationPanel().actionToSend(upscale)));
+
+        reuseAndAttach(actionEntry(new EntryAction(EntryAction.Kind.UPSCALE, "8K", square), null), 1);
+        assertEquals("2K", controller.moodFramePanel().resolution(), "8K only from the 2K tier");
+        reuseAndAttach(actionEntry(new EntryAction(EntryAction.Kind.CUT_OUT, "8K", square), null), 1);
+        assertEquals("4K", controller.moodFramePanel().resolution(), "a cut out up to 4K");
+        reuseAndAttach(actionEntry(new EntryAction(EntryAction.Kind.CUT_OUT, "8K", square),
+                new EntryFrame(null, null, "1:1", "8K")), 1);
+        assertEquals("4K", controller.moodFramePanel().resolution(), "also over the resolution of the frame");
+        assertEquals(GenerationModel.NANO_BANANA3_4K, controller.generationPanel().selectedModel());
+
+        /*  in the aspect ratio of its source, as an action orders it, so the attached image changes no frame  */
+        reuseAndAttach(actionEntry(new EntryAction(EntryAction.Kind.UPSCALE, "8K", wide),
+                new EntryFrame(null, null, "8:1", "8K")), 1);
+        assertEquals(I18nManager.getText("status.entry.reused.no.target"), status().getText());
+        assertEquals(upscale, prompt().getText(), "the prompt is taken over");
+        assertNull(onFx(() -> controller.generationPanel().actionToSend(upscale)), "without the action");
+        onFxThread(controller.generationPanel().attachmentPanel()::clearAllAttachments);
+    }
+
+    /**
+     * "Cut out" and "Upscale" of the full view store the library image as the source of the new entry; a failed
+     * submission shows as for a sent prompt and leaves no "Processing request...".
+     */
+    @Test
+    void anImageActionStoresItsLibrarySourceAndShowsAFailedSubmission() throws Exception {
+        Chat chat = createChat("Image actions");
+        open(chat);
+        ChatEntry entry = addEntry(chat, "a red kite", GenerationModel.NANO_BANANA3_1K, 7L, 1);
+        String source = entry.getImages().get(0).getLocalFilePath();
+        int before = onFx(() -> chat.getEntries().size());
+
+        onFxThread(() -> controller.orderImageAction(chat, EntryAction.Kind.CUT_OUT, null, source));
+        waitUntil("the cut out is complete", () -> chat.getEntries().size() == before + 1
+                && chat.getEntries().get(before).getStatus() == ChatEntry.Status.COMPLETED);
+        ChatEntry cut = onFx(() -> chat.getEntries().get(before));
+        waitUntil("the cut out is stored", () -> repository.findChatEntryById(cut.getId())
+                .map((ChatEntry stored) -> stored.getAction() != null).orElse(false));
+        assertEquals(new EntryAction(EntryAction.Kind.CUT_OUT, "1K", source),
+                repository.findChatEntryById(cut.getId()).orElseThrow().getAction());
+
+        GeminiApiService gemini = ServiceFactory.getInstance().getService(GeminiApiService.class);
+        doThrow(new CompletionException(ProviderException.noKey("Gemini"))).when(gemini)
+                .submitGenerationRequest(any());
+        onFxThread(() -> controller.orderImageAction(chat, EntryAction.Kind.UPSCALE, "2K", source));
+        String failed = I18nManager.getText("status.request.failed");
+        waitUntil("the failure shows", () -> failed.equals(status().getText()));
+        waitUntil("the upscale failed", () -> chat.getEntries().size() == before + 2
+                && chat.getEntries().get(before + 1).getStatus() == ChatEntry.Status.FAILED);
+        assertEquals(failed, status().getText(), "no lasting \"Processing request...\"");
+    }
+
+    /*  an entry of an action as the order stores it, with the model of its target  */
+    private static ChatEntry actionEntry(EntryAction action, EntryFrame frame) {
+        return new ChatEntry.Builder().chatId("chat").userPrompt(action.kind().prompt())
+                .status(ChatEntry.Status.COMPLETED).model(EntryActions.model(action.target()).getDisplayName())
+                .size("1:1").frame(frame).action(action).build();
+    }
+
+    /*  "Reuse" of an entry with nothing attached before, until the attached images are in  */
+    private void reuseAndAttach(ChatEntry entry, int images) throws Exception {
+        MultiImageAttachmentPanel panel = controller.generationPanel().attachmentPanel();
+        onFxThread(panel::clearAllAttachments);
+        waitUntil("nothing is attached", () -> !controller.generationPanel().hasAttachment() && !panel.isBusy());
+        onFxThread(() -> controller.reuseEntry(entry, ChatEntryCard.Reuse.ALL));
+        waitUntil("the entry is taken over", () -> !panel.isBusy() && panel.getAttachmentCount() == images
+                && controller.generationPanel().hasAttachment() == images > 0);
     }
 
     /**
