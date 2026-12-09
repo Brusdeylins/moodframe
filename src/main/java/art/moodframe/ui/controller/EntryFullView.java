@@ -13,7 +13,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /**
@@ -72,6 +74,9 @@ final class EntryFullView {
     /*  The entry whose images the full view shows, for the steps to its neighbors  */
     private ChatEntry shownEntry;
 
+    /*  The entry of each image of the gallery, by its file; null while the full view shows an entry  */
+    private Map<String, ChatEntry> galleryEntries;
+
     /**
      * Creates the full view on the host pane of the window, hidden.
      *
@@ -122,24 +127,36 @@ final class EntryFullView {
     }
 
     /**
-     * Pages through images of the images view, each with its line.
+     * Pages through images of the images view, each with its line and with "Cut out" and "Upscale" into the chat of
+     * its entry.
      *
      * @param paths    the files of the images
      * @param captions the line of each image
+     * @param entries  the entry of each image
      * @param start    the index of the image to start with
      */
-    void showGallery(List<String> paths, List<String> captions, int start) {
+    void showGallery(List<String> paths, List<String> captions, List<ChatEntry> entries, int start) {
         if (overlay == null)
             return;
         shownEntry = null;
-        overlay.setImageActions(false, false);
+        galleryEntries = new HashMap<>();
+        for (int i = 0; i < paths.size(); i++)
+            galleryEntries.put(paths.get(i), entries.get(i));
+        offerImageActions();
         overlay.showGallery(paths, captions, start);
     }
 
-    /*  "Cut out" and "Upscale" of an image of the shown entry  */
+    /*  "Cut out" and "Upscale" make a new entry in the chat of the entry, not in one in the trash  */
+    private void offerImageActions() {
+        Chat chat = host.chat();
+        overlay.setImageActions(chat == null || !chat.isDeleted(), host.takesImageActions());
+    }
+
+    /*  "Cut out" and "Upscale" of an image of the shown entry or, in the gallery, of the entry of the image  */
     private void imageAction(EntryAction.Kind kind, String target, String path) {
-        if (shownEntry != null)
-            host.imageAction(shownEntry, kind, target, path);
+        ChatEntry entry = galleryEntries != null ? galleryEntries.get(path) : shownEntry;
+        if (entry != null)
+            host.imageAction(entry, kind, target, path);
     }
 
     /**
@@ -164,13 +181,12 @@ final class EntryFullView {
         // Ensure startIndex is within bounds of valid images
         int safeStartIndex = Math.max(0, Math.min(startIndex, imagePaths.size() - 1));
 
-        /*  "Cut out" and "Upscale" make a new entry in the chat of the entry, not in one in the trash  */
-        Chat chat = host.chat();
-        overlay.setImageActions(chat == null || !chat.isDeleted(), host.takesImageActions());
+        offerImageActions();
         overlay.showImages(imagePaths, safeStartIndex);
 
         // Track the current chat entry for navigation
         shownEntry = entry;
+        galleryEntries = null;
         overlay.updateChatNavigationButtons(hasNeighbor(-1), hasNeighbor(1));
     }
 

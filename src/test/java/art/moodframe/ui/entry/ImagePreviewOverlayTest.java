@@ -24,6 +24,7 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.image.PixelReader;
@@ -998,6 +999,7 @@ class ImagePreviewOverlayTest {
         String before = Application.getUserAgentStylesheet();
         ImagePreviewOverlay overlay = onFxThread(() -> {
             ImagePreviewOverlay created = styledOverlayOfSize("primer-dark", 1400, 900);
+            created.setImageActions(true, true);
             created.showImages(List.of(big.toString(), big.toString(), big.toString()), 1);
             created.updateChatNavigationButtons(true, true);
             created.layout();
@@ -1160,6 +1162,66 @@ class ImagePreviewOverlayTest {
         return button.localToScene(button.getLayoutBounds());
     }
 
+    /*  The button of the given icon, shown or not  */
+    private static Button button(ImagePreviewOverlay overlay, String icon) {
+        return find(overlay, Button.class).stream()
+                .filter((candidate) -> candidate.getGraphic() instanceof FontIcon graphic
+                        && icon.equals(graphic.getIconLiteral()))
+                .findFirst().orElseThrow(() -> new AssertionError("no button " + icon));
+    }
+
+    /*  The text of the tooltip installed on a node itself, null for none  */
+    private static String installedTooltip(Node node) {
+        return node.getProperties().get("javafx.scene.control.Tooltip") instanceof Tooltip tooltip
+                ? tooltip.getText() : null;
+    }
+
+    @Test
+    void cutOutAndUpscaleCarryTheirTooltipEnabledAndDisabledInTheLanguageShown() throws Exception {
+        Path image = image(dir, "image.png", 640, 480, 0x808080);
+        Locale before = I18nManager.getCurrentLocale();
+        try {
+            for (Locale locale : List.of(Locale.ENGLISH, Locale.GERMAN)) {
+                onFxThread(() -> {
+                    I18nManager.setLocale(Locale.ENGLISH);
+                    ImagePreviewOverlay overlay = overlayOfSize(1000, 700);
+                    overlay.showImages(List.of(image.toString()), 0);
+
+                    /*  The language switches while the overlay is open  */
+                    I18nManager.setLocale(locale);
+                    for (boolean enabled : List.of(true, false, true)) {
+                        overlay.setImageActions(true, enabled);
+                        for (String[] action : new String[][] { { "mdi2c-content-cut", "tooltip.preview.cut.out" },
+                                { "mdi2a-arrow-expand-all", "tooltip.preview.upscale" } }) {
+                            Button button = button(overlay, action[0]);
+                            String text = I18nManager.getText(action[1]) + (enabled ? ""
+                                    : "\n" + I18nManager.getText("tooltip.preview.action.no.key"));
+                            String what = locale + ", enabled " + enabled + ": " + action[1];
+                            assertTrue(shown(button), what);
+                            assertEquals(enabled, !button.isDisabled(), what);
+                            assertEquals(text, button.getTooltip().getText(), what);
+
+                            /*  A disabled button gets no mouse events: then, and only then, its holder shows it  */
+                            assertEquals(enabled ? null : text, installedTooltip(button.getParent()), what);
+                        }
+                    }
+                    if (Locale.GERMAN.equals(locale))
+                        assertEquals("Bild hochskalieren (Nano Banana 3)",
+                                button(overlay, "mdi2a-arrow-expand-all").getTooltip().getText());
+                    overlay.closeOverlay();
+                    return I18nManager.removeChangeListener(overlay);
+                });
+            }
+        }
+        finally {
+            onFxThread(() -> {
+                I18nManager.setLocale(before);
+                return null;
+            });
+        }
+        assertTrue(uncaught.isEmpty(), () -> "uncaught: " + uncaught);
+    }
+
     @Test
     void theTopButtonsKeepTheSideMarginOfTheImageArrows() throws Exception {
         Path image = image(dir, "image.png", 640, 480, 0x808080);
@@ -1212,6 +1274,7 @@ class ImagePreviewOverlayTest {
                 for (Path image : List.of(white, black)) {
                     onFxThread(() -> {
                         ImagePreviewOverlay overlay = styledOverlayOfSize(theme, 1000, 700);
+                        overlay.setImageActions(true, true);
                         overlay.showImages(List.of(image.toString(), image.toString(), image.toString()), 1);
                         overlay.updateChatNavigationButtons(true, true);
 
@@ -1224,7 +1287,7 @@ class ImagePreviewOverlayTest {
                         assertTrue(shown.getMinY() < 0 && shown.getMaxY() > 700, shown::toString);
                         PixelReader pixels = overlay.getScene().snapshot(null).getPixelReader();
                         List<Button> buttons = previewButtons(overlay);
-                        assertTrue(buttons.size() >= 8, theme + ": " + buttons.size() + " buttons");
+                        assertTrue(buttons.size() >= 10, theme + ": " + buttons.size() + " buttons");
                         for (Button button : buttons) {
 
                             /*  The surface just inside the rim, above the icon, against the brightest icon pixel  */

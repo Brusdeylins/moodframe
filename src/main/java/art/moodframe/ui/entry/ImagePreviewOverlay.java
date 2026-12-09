@@ -110,7 +110,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
     private Button downloadButton; // Download image with format selection
     private Button editThisButton; // Create new prompt from current image
 
-    /*  "Cut out" and "Upscale" of Nano Banana 3, each in a holder that shows its tooltip also while disabled  */
+    /*  "Cut out" and "Upscale" of Nano Banana 3, each with its tooltip, which its holder shows while it is disabled  */
     private Button cutOutButton;
     private Button upscaleButton;
     private StackPane cutOutHolder;
@@ -391,6 +391,10 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         upscaleButton = actionButton("mdi2a-arrow-expand-all");
         cutOutHolder = new StackPane(cutOutButton);
         upscaleHolder = new StackPane(upscaleButton);
+        cutOutButton.setTooltip(cutOutTooltip);
+        upscaleButton.setTooltip(upscaleTooltip);
+
+        /*  The buttons start disabled: a disabled button gets no mouse events, so its holder shows the tooltip  */
         Tooltip.install(cutOutHolder, cutOutTooltip);
         Tooltip.install(upscaleHolder, upscaleTooltip);
         updateActionTooltips();
@@ -1074,6 +1078,14 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
      */
     public void setImageActions(boolean offered, boolean enabled) {
         actionsOffered = offered;
+
+        /*  An enabled button shows its own tooltip (it takes the mouse events), a disabled one that of its holder  */
+        if (enabled != actionsEnabled)
+            for (Button button : List.of(cutOutButton, upscaleButton))
+                if (enabled)
+                    Tooltip.uninstall(button.getParent(), button.getTooltip());
+                else
+                    Tooltip.install(button.getParent(), button.getTooltip());
         actionsEnabled = enabled;
         updateActionTooltips();
         showActions();

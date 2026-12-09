@@ -941,13 +941,14 @@ public class ChatViewController {
 
     /**
      * Opens the full view on an image of the images view, paging through all images of the grid whose file is there,
-     * each with its mood, frame and model.
+     * each with its mood, frame and model, and with "Cut out" and "Upscale" into the chat of its entry.
      *
      * @param item the image to start with
      */
     private void showGallery(ImageGrid.Item item) {
         List<String> paths = new java.util.ArrayList<>();
         List<String> captions = new java.util.ArrayList<>();
+        List<ChatEntry> entries = new java.util.ArrayList<>();
         int start = -1;
         for (ImageGrid.Item image : imageGrid.getImages()) {
             String path = image.image().getDownloadStatus() == GeneratedImage.DownloadStatus.CACHED
@@ -958,9 +959,10 @@ public class ChatViewController {
                 start = paths.size();
             paths.add(path);
             captions.add(ImageGrid.caption(image.entry()));
+            entries.add(image.entry());
         }
         if (start >= 0)
-            fullView.showGallery(paths, captions, start);
+            fullView.showGallery(paths, captions, entries, start);
     }
 
     /**

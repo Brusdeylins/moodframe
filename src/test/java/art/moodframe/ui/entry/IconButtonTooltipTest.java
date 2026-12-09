@@ -83,6 +83,7 @@ class IconButtonTooltipTest {
                     Application.setUserAgentStylesheet(ThemeManager.getAtlantaFXTheme(theme).getUserAgentStylesheet());
                     ImagePreviewOverlay overlay = new ImagePreviewOverlay();
                     overlay.setVisible(true);
+                    overlay.setImageActions(true, true);
                     ImageActionBar bar = new ImageActionBar((action) -> {
                     });
                     bar.setVisible(true);
@@ -91,14 +92,12 @@ class IconButtonTooltipTest {
                     stage.getScene().getStylesheets().add(iconButtonCss);
                     stage.show();
                     try {
-                        Button close = overlay.lookupAll(".icon-button").stream()
-                                .map(Button.class::cast)
-                                .filter((button) -> button.getTooltip() != null && I18nManager
-                                        .getText("tooltip.preview.close").equals(button.getTooltip().getText()))
-                                .findFirst().orElseThrow();
+                        Button close = withTooltip(overlay, "tooltip.preview.close");
+                        Button cutOut = withTooltip(overlay, "tooltip.preview.cut.out");
+                        Button upscale = withTooltip(overlay, "tooltip.preview.upscale");
                         Button view = (Button) bar.getChildren().get(0);
                         Button delete = (Button) bar.getChildren().get(bar.getChildren().size() - 1);
-                        for (Button button : List.of(close, view, delete)) {
+                        for (Button button : List.of(close, cutOut, upscale, view, delete)) {
                             Label tip = shownTooltip(button);
                             Color text = (Color) tip.getTextFill();
                             Color background = (Color) tip.getBackground().getFills().get(1).getFill();
@@ -129,6 +128,15 @@ class IconButtonTooltipTest {
                 return null;
             });
         }
+    }
+
+    /*  The icon button of the overlay whose tooltip shows the text of a key  */
+    private static Button withTooltip(ImagePreviewOverlay overlay, String key) {
+        return overlay.lookupAll(".icon-button").stream()
+                .map(Button.class::cast)
+                .filter((button) -> button.getTooltip() != null
+                        && I18nManager.getText(key).equals(button.getTooltip().getText()))
+                .findFirst().orElseThrow(() -> new AssertionError("no button with the tooltip " + key));
     }
 
     /*  Shows the tooltip of a button below it and returns the label which draws it  */
