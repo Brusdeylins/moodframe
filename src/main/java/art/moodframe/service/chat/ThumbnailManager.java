@@ -265,6 +265,31 @@ public class ThumbnailManager {
     }
 
     /**
+     * Tells whether an image is really transparent, as its thumbnail decides: the PNG of a transparent image, the JPEG
+     * of an opaque one; without a thumbnail its pixels decide ({@link ImageImport#hasAlpha}). Reads the disk.
+     *
+     * @param originalImagePath the original image path
+     * @return true for an image with a pixel that is not fully opaque, false else or for one that cannot be read
+     */
+    public boolean isTransparent(String originalImagePath) {
+        List<String> paths = getThumbnailPaths(originalImagePath);
+        if (paths.isEmpty())
+            return false;
+        if (Files.exists(Path.of(paths.get(0))))
+            return true;
+        if (Files.exists(Path.of(paths.get(1))))
+            return false;
+        try {
+            BufferedImage image = readSubsampled(new File(originalImagePath));
+            return image != null && ImageImport.hasAlpha(image);
+        }
+        catch (IOException e) {
+            logger.debug("Cannot read {} for its transparency: {}", originalImagePath, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Generates a thumbnail from the original image file: a PNG for an image with a pixel that is not fully opaque,
      * as JPEG would turn its transparency black, else a JPEG; a thumbnail of the other format goes.
      *

@@ -122,6 +122,13 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
     private boolean actionsOffered;
     private boolean actionsEnabled;
 
+    /*  The check whether an image is cut out already, which disables "Cut out": the image asked, its pending answer
+        (an older one is dropped) and the answer  */
+    private java.util.function.Function<String, java.util.concurrent.CompletableFuture<Boolean>> cutOutCheck;
+    private String cutOutCheckedPath;
+    private java.util.concurrent.CompletableFuture<Boolean> cutOutAnswer;
+    private boolean cutOutAlready;
+
     // Zoom control buttons
     private Button zoom100Button; // 100% zoom (1:1 pixel ratio)
 
@@ -394,9 +401,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         cutOutButton.setTooltip(cutOutTooltip);
         upscaleButton.setTooltip(upscaleTooltip);
 
-        /*  The buttons start disabled: a disabled button gets no mouse events, so its holder shows the tooltip  */
-        Tooltip.install(cutOutHolder, cutOutTooltip);
-        Tooltip.install(upscaleHolder, upscaleTooltip);
+        /*  The buttons start disabled, so their holders show the tooltips  */
         updateActionTooltips();
         showActions();
 
@@ -1078,20 +1083,26 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
      */
     public void setImageActions(boolean offered, boolean enabled) {
         actionsOffered = offered;
-
-        /*  An enabled button shows its own tooltip (it takes the mouse events), a disabled one that of its holder  */
-        if (enabled != actionsEnabled)
-            for (Button button : List.of(cutOutButton, upscaleButton))
-                if (enabled)
-                    Tooltip.uninstall(button.getParent(), button.getTooltip());
-                else
-                    Tooltip.install(button.getParent(), button.getTooltip());
         actionsEnabled = enabled;
         updateActionTooltips();
         showActions();
     }
 
-    /*  the actions for an image of an entry, not for a video  */
+    /**
+     * Sets the check whether an image is cut out already: "Cut out" is then disabled for it, "Upscale" stays.
+     *
+     * @param alreadyCutOut takes the file of an image and tells it, also in the background; null for no check
+     */
+    public void setCutOutDone(java.util.function.Function<String, java.util.concurrent.CompletableFuture<Boolean>>
+            alreadyCutOut) {
+        cutOutCheck = alreadyCutOut;
+        cutOutCheckedPath = null;
+        cutOutAnswer = null;
+        cutOutAlready = false;
+        updateActionTooltips();
+    }
+
+    /*  the actions for an image of an entry, not for a video; "Cut out" disabled for an image cut out already  */
     private void showActions() {
         String path = currentImagePath();
         boolean shown = actionsOffered && path != null && !path.toLowerCase().endsWith(".mp4");
@@ -1099,14 +1110,46 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
             holder.setVisible(shown);
             holder.setManaged(shown);
         }
-        cutOutButton.setDisable(!actionsEnabled);
-        upscaleButton.setDisable(!actionsEnabled);
+        if (shown && !path.equals(cutOutCheckedPath))
+            checkCutOut(path);
+        disableAction(cutOutButton, !actionsEnabled || cutOutAlready);
+        disableAction(upscaleButton, !actionsEnabled);
     }
 
-    /*  the tooltips of the actions, naming the missing key while they cannot order  */
+    /*  asks whether the shown image is cut out already; the answer counts while no other image was asked meanwhile  */
+    private void checkCutOut(String path) {
+        cutOutCheckedPath = path;
+        cutOutAlready = false;
+        updateActionTooltips();
+        java.util.concurrent.CompletableFuture<Boolean> answer = cutOutCheck != null ? cutOutCheck.apply(path) : null;
+        cutOutAnswer = answer;
+        if (answer != null)
+            answer.thenAccept((Boolean done) -> javafx.application.Platform.runLater(() -> {
+                if (cutOutAnswer != answer)
+                    return;
+                cutOutAlready = Boolean.TRUE.equals(done);
+                updateActionTooltips();
+                showActions();
+            }));
+    }
+
+    /*  An enabled button shows its own tooltip (it takes the mouse events), a disabled one that of its holder  */
+    private static void disableAction(Button button, boolean disabled) {
+        if (disabled == button.isDisable())
+            return;
+        button.setDisable(disabled);
+        if (disabled)
+            Tooltip.install(button.getParent(), button.getTooltip());
+        else
+            Tooltip.uninstall(button.getParent(), button.getTooltip());
+    }
+
+    /*  the tooltips of the actions, naming the missing key while they cannot order; "Cut out" of an image cut out
+        already says only that  */
     private void updateActionTooltips() {
         String noKey = actionsEnabled ? "" : "\n" + I18nManager.getText("tooltip.preview.action.no.key");
-        cutOutTooltip.setText(I18nManager.getText("tooltip.preview.cut.out") + noKey);
+        cutOutTooltip.setText(cutOutAlready ? I18nManager.getText("tooltip.preview.already.cut.out")
+                : I18nManager.getText("tooltip.preview.cut.out") + noKey);
         upscaleTooltip.setText(I18nManager.getText("tooltip.preview.upscale") + noKey);
     }
 

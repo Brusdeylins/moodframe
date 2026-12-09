@@ -580,10 +580,12 @@ public class GenerationPanelController {
      * @param sourceMissing whether the source image of its action is gone, so the action is not taken over
      * @param actionDropped whether its action is not taken over, only its source image, as no resolution is allowed
      *                      for it (an upscale of an 8K image)
+     * @param slotsFull     whether its action is not taken over, as its source image is there but no slot is free
+     *                      for it; it does not count in {@code missing}
      * @param target        the resolution allowed for its action, which the resolution choice takes; null without
      * @since 2.1.9
      */
-    public record Reused(int missing, boolean sourceMissing, boolean actionDropped, String target) {
+    public record Reused(int missing, boolean sourceMissing, boolean actionDropped, boolean slotsFull, String target) {
     }
 
     /**
@@ -601,19 +603,19 @@ public class GenerationPanelController {
         reusedAction = null;
         reusedSource = null;
         if (action == null)
-            return new Reused(missing, false, false, null);
+            return new Reused(missing, false, false, false, null);
         File source = action.sourcePath() != null ? new File(action.sourcePath()) : null;
         ImageSize size = source != null && source.isFile() ? ImageSize.read(source.toPath()) : null;
         if (size == null)
-            return new Reused(missing, true, false, null);
+            return new Reused(missing, true, false, false, null);
         if (!attachments.attach(source))
-            return new Reused(missing + 1, false, false, null);
+            return new Reused(missing, false, false, true, null);
         String target = EntryActions.allowedTarget(action.kind(), size, action.target());
         if (target == null)
-            return new Reused(missing, false, true, null);
+            return new Reused(missing, false, true, false, null);
         reusedAction = action;
         reusedSource = source;
-        return new Reused(missing, false, false, target);
+        return new Reused(missing, false, false, false, target);
     }
 
     /**

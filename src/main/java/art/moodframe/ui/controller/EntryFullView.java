@@ -8,6 +8,7 @@ import art.moodframe.model.EntryGroup;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.ui.entry.ImagePreviewOverlay;
+import art.moodframe.ui.support.DiskWorker;
 import javafx.scene.layout.StackPane;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +17,8 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -66,6 +69,17 @@ final class EntryFullView {
          */
         default void imageAction(ChatEntry entry, EntryAction.Kind kind, String target, String path) {
         }
+
+        /**
+         * Whether an image is really transparent, which disables "Cut out" for it; reads the disk, off the JavaFX
+         * thread. A host without thumbnails: never.
+         *
+         * @param path the file of the image
+         * @return true for an image with a pixel that is not fully opaque
+         */
+        default boolean isTransparent(String path) {
+            return false;
+        }
     }
 
     private final Host host;
@@ -76,6 +90,9 @@ final class EntryFullView {
 
     /*  The entry of each image of the gallery, by its file; null while the full view shows an entry  */
     private Map<String, ChatEntry> galleryEntries;
+
+    /*  Whether an image is really transparent, by its file, once read  */
+    private final Map<String, Boolean> transparency = new ConcurrentHashMap<>();
 
     /**
      * Creates the full view on the host pane of the window, hidden.
@@ -139,10 +156,12 @@ final class EntryFullView {
         if (overlay == null)
             return;
         shownEntry = null;
-        galleryEntries = new HashMap<>();
+        Map<String, ChatEntry> byPath = new HashMap<>();
         for (int i = 0; i < paths.size(); i++)
-            galleryEntries.put(paths.get(i), entries.get(i));
+            byPath.put(paths.get(i), entries.get(i));
+        galleryEntries = byPath;
         offerImageActions();
+        overlay.setCutOutDone((String path) -> alreadyCutOut(byPath.get(path), path));
         overlay.showGallery(paths, captions, start);
     }
 
@@ -150,6 +169,20 @@ final class EntryFullView {
     private void offerImageActions() {
         Chat chat = host.chat();
         overlay.setImageActions(chat == null || !chat.isDeleted(), host.takesImageActions());
+    }
+
+    /*  An image of a cut-out entry is cut out already, else one that is really transparent (read once per file)  */
+    private CompletableFuture<Boolean> alreadyCutOut(ChatEntry entry, String path) {
+        if (entry != null && entry.getAction() != null && entry.getAction().kind() == EntryAction.Kind.CUT_OUT)
+            return CompletableFuture.completedFuture(true);
+        Boolean known = transparency.get(path);
+        if (known != null)
+            return CompletableFuture.completedFuture(known);
+        return CompletableFuture.supplyAsync(() -> {
+            boolean transparent = host.isTransparent(path);
+            transparency.put(path, transparent);
+            return transparent;
+        }, DiskWorker.get());
     }
 
     /*  "Cut out" and "Upscale" of an image of the shown entry or, in the gallery, of the entry of the image  */
@@ -182,6 +215,7 @@ final class EntryFullView {
         int safeStartIndex = Math.max(0, Math.min(startIndex, imagePaths.size() - 1));
 
         offerImageActions();
+        overlay.setCutOutDone((String path) -> alreadyCutOut(entry, path));
         overlay.showImages(imagePaths, safeStartIndex);
 
         // Track the current chat entry for navigation

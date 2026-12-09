@@ -173,6 +173,7 @@ public class MainWindowController implements I18nChangeListener {
     private FavoriteService favoriteService;
     private SavedImageService savedImageService;
     private BrainstormService.Factory brainstorms;
+    private ThumbnailManager thumbnails;
 
     /*  Whether all parts are set up: until then, a change in one part does not update the others  */
     private boolean ready;
@@ -234,8 +235,9 @@ public class MainWindowController implements I18nChangeListener {
         TrashWindow.Opener trash = new TrashWindow.Opener(services.getService(TrashCenter.class),
                 services.findService(TrashCleanupService.class).orElse(null), worker);
         ImageCache images = new ImageCache();
-        chatViewController.useImageSources(new ImageSources(services.getService(ThumbnailManager.class),
-                services.getService(ImageSizeCheck.class), images));
+        thumbnails = services.getService(ThumbnailManager.class);
+        chatViewController.useImageSources(new ImageSources(thumbnails, services.getService(ImageSizeCheck.class),
+                images));
         statusBarController.countImagesOf(images);
         chatViewController.init(config, chatLibrary, chatHistory, worker, (StackPane) mainBorderPane.getParent(),
                 librarySidebarController::currentChat, librarySidebarController::shownGroup, statusBarController,
@@ -737,7 +739,8 @@ public class MainWindowController implements I18nChangeListener {
 
     /**
      * Orders "Cut out" or "Upscale" of an image of the full view: Nano Banana 3 with the image as reference image, a
-     * new entry in the chat of the image. The image is read and encoded off the JavaFX thread, the order placed on it.
+     * new entry in the chat of the image, with a transparent background for "Cut out" and for "Upscale" of a really
+     * transparent image. The image is read and encoded off the JavaFX thread, the order placed on it.
      *
      * @param chat      the chat of the image
      * @param kind      the action
@@ -754,8 +757,9 @@ public class MainWindowController implements I18nChangeListener {
             AttachedImage attachment = null;
             try {
                 attachment = attachments.attachImage(source, ApiProvider.GOOGLE_GEMINI.getMaxFileSize());
+                boolean transparent = kind == EntryAction.Kind.CUT_OUT || thumbnails.isTransparent(imagePath);
                 return EntryActions.order(chat, kind, target != null ? target : EntryActions.cutOutTarget(size),
-                        source, size, attachment.getBase64Data());
+                        source, size, attachment.getBase64Data(), transparent);
             }
             catch (IOException e) {
                 throw new UncheckedIOException(e);
@@ -893,12 +897,16 @@ public class MainWindowController implements I18nChangeListener {
         inputBar.focusPrompt();
     }
 
-    /*  the status of "Reuse": the source of an action gone (with the saved images gone), no resolution allowed for
-        it, saved images gone, or done  */
+    /*  the status of "Reuse": the source of an action gone or unknown, or no slot free for it (each with the saved
+        images gone), no resolution allowed for it, saved images gone, or done  */
     private static String reusedStatus(ChatEntry entry, GenerationPanelController.Reused reused) {
+        if (reused.sourceMissing() && entry.getAction().sourcePath() == null)
+            return I18nManager.getText("status.entry.reused.source.unknown", reused.missing());
         if (reused.sourceMissing())
             return I18nManager.getText("status.entry.reused.source.missing",
                     new File(entry.getAction().sourcePath()).getName(), reused.missing());
+        if (reused.slotsFull())
+            return I18nManager.getText("status.entry.reused.slots.full", reused.missing());
         if (reused.actionDropped())
             return I18nManager.getText("status.entry.reused.no.target");
         return reused.missing() > 0 ? I18nManager.getText("status.entry.reused.missing", reused.missing())

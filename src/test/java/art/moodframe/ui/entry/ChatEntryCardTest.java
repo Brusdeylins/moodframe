@@ -1,6 +1,7 @@
 package art.moodframe.ui.entry;
 
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.model.GenerationModel;
 import art.moodframe.service.chat.ModelLock;
@@ -259,6 +260,28 @@ class ChatEntryCardTest {
             assertEquals("Von einem KI-Agenten über MCP erzeugt", texts.get(2));
             assertEquals("Created by an AI agent over MCP", texts.get(3));
             assertEquals("0", texts.get(4), "no badge for an entry of the send button");
+        } finally {
+            I18nManager.setLocale(before);
+        }
+    }
+
+    /**
+     * An upscale stored without its target (the column may be empty) names its action without one, never "null".
+     */
+    @Test
+    void anUpscaleWithoutTargetIsNamedWithoutIt() throws Exception {
+        ChatEntry upscale = new ChatEntry.Builder().userPrompt(EntryAction.Kind.UPSCALE.prompt())
+                .model(GenerationModel.NANO_BANANA3_2K.getDisplayName()).size("1:1")
+                .action(new EntryAction(EntryAction.Kind.UPSCALE, null, "source.png")).build();
+        Locale before = I18nManager.getCurrentLocale();
+        try {
+            List<String> texts = onFxThread(() -> {
+                I18nManager.setLocale(Locale.ENGLISH);
+                return show(upscale).lookupAll(".label").stream().map((Node node) -> ((Label) node).getText())
+                        .filter((String text) -> text != null).toList();
+            });
+            assertTrue(texts.contains("Upscale"), "the action: " + texts);
+            assertFalse(texts.stream().anyMatch((String text) -> text.contains("null")), "no null: " + texts);
         } finally {
             I18nManager.setLocale(before);
         }

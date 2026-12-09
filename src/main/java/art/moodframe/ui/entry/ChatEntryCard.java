@@ -527,11 +527,12 @@ public class ChatEntryCard extends ManagedComponent {
     private void updatePromptDisplay() {
         String prompt = chatEntry.getUserPrompt();
 
-        /*  An entry of "Cut out" or "Upscale" names its action instead of its fixed prompt  */
+        /*  An entry of "Cut out" or "Upscale" names its action instead of its fixed prompt, an upscale its target  */
         art.moodframe.model.EntryAction action = chatEntry.getAction();
         if (action != null) {
             promptLabel.setText(action.kind() == art.moodframe.model.EntryAction.Kind.CUT_OUT
                     ? I18nManager.getText("entry.action.cut.out")
+                    : action.target() == null ? I18nManager.getText("entry.action.upscale.plain")
                     : I18nManager.getText("entry.action.upscale", action.target()));
         } else if (prompt != null && !prompt.isEmpty()) {
             // Replace all line breaks with spaces to ensure single-line display

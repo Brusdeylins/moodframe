@@ -332,6 +332,11 @@ public class ChatViewController {
                 if (chatOfEntry != null)
                     actions.imageAction(chatOfEntry, kind, target, path);
             }
+
+            @Override
+            public boolean isTransparent(String path) {
+                return imageSources.thumbnails() != null && imageSources.thumbnails().isTransparent(path);
+            }
         };
     }
 

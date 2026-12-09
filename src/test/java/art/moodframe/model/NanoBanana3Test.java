@@ -85,4 +85,12 @@ class NanoBanana3Test {
         assertEquals("4K", EntryActions.allowedTarget(EntryAction.Kind.CUT_OUT, oneK, "8K"), "a cut out up to 4K");
         assertEquals("2K", EntryActions.allowedTarget(EntryAction.Kind.CUT_OUT, oneK, "2K"));
     }
+
+    @Test
+    void allowsTheTargetOfTheSourceWithoutAStoredOne() {
+
+        /*  2K is the smallest of 2K, 4K and 8K beyond 1,024 px; the cut out closest to 2,048 px is 2K, not 1K  */
+        assertEquals("2K", EntryActions.allowedTarget(EntryAction.Kind.UPSCALE, new ImageSize(1024, 1024), null));
+        assertEquals("2K", EntryActions.allowedTarget(EntryAction.Kind.CUT_OUT, new ImageSize(2048, 2048), null));
+    }
 }

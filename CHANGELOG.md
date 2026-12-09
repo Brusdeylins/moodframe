@@ -16,7 +16,8 @@ All notable changes to this project will be documented in this file.
 - Full view: "Cut out" frees the subject on a transparent background and "Upscale" enlarges the image to 2K, 4K or
   8K, both with Nano Banana 3 and a Gemini API key; the entry shows the action and "Reuse" takes it over with its
   source image of the library, at the resolution the full view allows for it; both are also offered in the full view
-  opened from the images view, into the chat of the image shown, and show their tooltip, enabled and disabled
+  opened from the images view, into the chat of the image shown, and show their tooltip, enabled and disabled;
+  "Cut out" is disabled for an image cut out already, "Upscale" keeps the transparency of a transparent image
 - MCP: `generate` takes `transparentBackground` and `imageSearch`, `thinkingLevel` takes minimal, medium and high
 
 ### IMPROVEMENT

@@ -15,6 +15,7 @@ import art.moodframe.model.Frame;
 import art.moodframe.model.FrameGroup;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.model.GenerationModel;
+import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.model.Mood;
 import art.moodframe.model.MoodGroup;
 import art.moodframe.model.SavedImage;
@@ -99,6 +100,7 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -123,6 +125,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -656,9 +659,15 @@ class MainWindowFlowsTest {
      */
     private ChatEntry addEntry(Chat chat, String prompt, GenerationModel model, long seed, int images)
             throws Exception {
+        return addEntry(chat, prompt, model, seed, images, null);
+    }
+
+    /*  an entry as above, made by an action of the full view (null for a generation)  */
+    private ChatEntry addEntry(Chat chat, String prompt, GenerationModel model, long seed, int images,
+            EntryAction action) throws Exception {
         ChatEntry entry = new ChatEntry.Builder().chatId(chat.getId()).userPrompt(prompt).enhancedPrompt(prompt)
                 .status(ChatEntry.Status.COMPLETED).model(model.getDisplayName()).size("16:9").seed(seed)
-                .cost(0.10 * images).build();
+                .cost(0.10 * images).action(action).build();
         Path folder = Files.createDirectories(config.paths().images());
         for (int index = 0; index < images; index++) {
             GeneratedImage image = new GeneratedImage.Builder().chatEntryId(entry.getId())
@@ -1156,6 +1165,129 @@ class MainWindowFlowsTest {
     }
 
     /**
+     * "Reuse" of an action stored without its target takes the one the full view allows for its source: an upscale
+     * the smallest target beyond it, a cut out the closest up to 4K. One stored without its source takes the entry
+     * over without its action and says so, without a file name and without an exception.
+     */
+    @Test
+    void reusingAnActionWithoutTargetOrSourceTakesWhatIsThere() throws Exception {
+        Chat chat = createChat("Stored without");
+        open(chat);
+        chooseGemini();
+        Path folder = Files.createDirectories(config.paths().images());
+        String oneK = SyntheticPng.gray(folder.resolve("one.png"), 1024, 1024).toString();
+        String twoK = SyntheticPng.gray(folder.resolve("two.png"), 2048, 2048).toString();
+        String upscale = EntryAction.Kind.UPSCALE.prompt();
+
+        /*  2K: the smallest of 2K, 4K and 8K beyond 1,024 px; the cut out closest to 2,048 px, not 1K  */
+        reuseAndAttach(actionEntry(new EntryAction(EntryAction.Kind.UPSCALE, null, oneK), null), 1);
+        assertEquals("2K", controller.moodFramePanel().resolution());
+        assertEquals(new EntryAction(EntryAction.Kind.UPSCALE, "2K", oneK),
+                onFx(() -> controller.generationPanel().actionToSend(upscale)));
+        reuseAndAttach(actionEntry(new EntryAction(EntryAction.Kind.CUT_OUT, null, twoK), null), 1);
+        assertEquals("2K", controller.moodFramePanel().resolution());
+        assertEquals(new EntryAction(EntryAction.Kind.CUT_OUT, "2K", twoK),
+                onFx(() -> controller.generationPanel().actionToSend(EntryAction.Kind.CUT_OUT.prompt())));
+
+        ChatEntry unknown = actionEntry(new EntryAction(EntryAction.Kind.UPSCALE, "2K", null), null);
+        reuseAndAttach(unknown, 0);
+        assertEquals("Entry taken over without its action: its source image no longer exists", status().getText());
+        assertNull(onFx(() -> controller.generationPanel().actionToSend(upscale)));
+        unknown.setSavedImageIds(List.of("gone"));
+        reuseAndAttach(unknown, 0);
+        assertEquals("Entry taken over without its action: its source image no longer exists; 1 saved image(s) no "
+                + "longer exist either", status().getText());
+    }
+
+    /**
+     * "Reuse" of an action while every slot is taken keeps the attached images and takes the entry over without its
+     * action; the status bar says that no slot is free, and counts only the saved images gone.
+     */
+    @Test
+    void reusingAnActionWithEverySlotTakenSaysSo() throws Exception {
+        Chat chat = createChat("Full slots");
+        open(chat);
+        chooseGemini();
+        Path folder = Files.createDirectories(config.paths().images());
+        String source = SyntheticPng.gray(folder.resolve("source.png"), 1024, 1024).toString();
+        ChatEntry upscale = actionEntry(new EntryAction(EntryAction.Kind.UPSCALE, "2K", source), null);
+        MultiImageAttachmentPanel panel = controller.generationPanel().attachmentPanel();
+
+        /*  the model of the entry first, so its number of slots stays; then a further slot for each image  */
+        reuseAndAttach(upscale, 1);
+        onFxThread(panel::clearAllAttachments);
+        Method addSlot = MultiImageAttachmentPanel.class.getDeclaredMethod("addNewSlot");
+        addSlot.setAccessible(true);
+        int slots = GenerationModel.NANO_BANANA3_2K.getMaxInputImages();
+        for (int i = 0; i < slots; i++) {
+            File image = SyntheticPng.gray(folder.resolve("slot" + i + ".png"), 64, 64).toFile();
+            int slot = i;
+            onFxThread(() -> {
+                if (slot > 0)
+                    addSlot.invoke(panel);
+                panel.attachImageToSlot(slot, image);
+            });
+            waitUntil("image " + (slot + 1) + " is attached",
+                    () -> !panel.isBusy() && panel.getAttachmentCount() == slot + 1);
+        }
+
+        onFxThread(() -> controller.reuseEntry(upscale, ChatEntryCard.Reuse.ALL));
+        waitUntil("the entry is taken over", () -> !panel.isBusy());
+        assertEquals("Entry taken over without its action: no free slot for the source image", status().getText());
+        assertEquals(slots, (int) onFx(panel::getAttachmentCount));
+        assertNull(onFx(() -> controller.generationPanel().actionToSend(upscale.getUserPrompt())));
+        upscale.setSavedImageIds(List.of("gone"));
+        onFxThread(() -> controller.reuseEntry(upscale, ChatEntryCard.Reuse.ALL));
+        waitUntil("the entry is taken over", () -> !panel.isBusy());
+        assertEquals("Entry taken over without its action: no free slot for the source image; 1 saved image(s) no "
+                + "longer exist either", status().getText());
+        onFxThread(panel::clearAllAttachments);
+    }
+
+    /**
+     * "Upscale" of the full view keeps the transparency of an image with transparent pixels, as "Cut out" orders it;
+     * an opaque image, also an RGBA PNG whose every alpha is 0xFF, is ordered without.
+     */
+    @Test
+    void anUpscaleOfATransparentImageKeepsItsTransparency() throws Exception {
+        Chat chat = createChat("Upscales");
+        open(chat);
+        Path folder = Files.createDirectories(config.paths().images());
+        String transparent = writePng(folder.resolve("transparent.png"), true);
+        String opaque = writePng(folder.resolve("opaque.png"), false);
+        List<ImageGenerationRequest> requests = new CopyOnWriteArrayList<>();
+        GeminiApiService gemini = ServiceFactory.getInstance().getService(GeminiApiService.class);
+        doAnswer((invocation) -> {
+            requests.add(invocation.getArgument(0));
+            GenerationJobInfo job = new GenerationJobInfo("job-upscale-" + requests.size(), "Ready");
+            job.setSynchronous(true);
+            job.setBase64Image(testImage);
+            return CompletableFuture.completedFuture(job);
+        }).when(gemini).submitGenerationRequest(any());
+
+        onFxThread(() -> controller.orderImageAction(chat, EntryAction.Kind.UPSCALE, "2K", transparent));
+        waitUntil("the upscale of the transparent image is sent", () -> requests.size() == 1);
+        onFxThread(() -> controller.orderImageAction(chat, EntryAction.Kind.UPSCALE, "2K", opaque));
+        waitUntil("the upscale of the opaque image is sent", () -> requests.size() == 2);
+        assertEquals("UPSCALE", requests.get(0).getTask());
+        assertEquals(Boolean.TRUE, requests.get(0).getTransparentBackground(), "the transparent image");
+        assertEquals("UPSCALE", requests.get(1).getTask());
+        assertNotEquals(Boolean.TRUE, requests.get(1).getTransparentBackground(), "the opaque RGBA image");
+    }
+
+    /*  writes a gray RGBA PNG of 64 x 36 pixels: every alpha 0xFF, or one pixel fully transparent  */
+    private static String writePng(Path file, boolean transparentPixel) throws IOException {
+        BufferedImage image = new BufferedImage(64, 36, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < image.getHeight(); y++)
+            for (int x = 0; x < image.getWidth(); x++)
+                image.setRGB(x, y, 0xFF808080);
+        if (transparentPixel)
+            image.setRGB(0, 0, 0x00808080);
+        ImageIO.write(image, "png", file.toFile());
+        return file.toString();
+    }
+
+    /**
      * "Cut out" and "Upscale" of the full view store the library image as the source of the new entry; a failed
      * submission shows as for a sent prompt and leaves no "Processing request...".
      */
@@ -1187,11 +1319,13 @@ class MainWindowFlowsTest {
         assertEquals(failed, status().getText(), "no lasting \"Processing request...\"");
     }
 
-    /*  an entry of an action as the order stores it, with the model of its target  */
+    /*  an entry of an action as the order stores it, with the model of its target (1K without one)  */
     private static ChatEntry actionEntry(EntryAction action, EntryFrame frame) {
+        GenerationModel model = action.target() != null ? EntryActions.model(action.target())
+                : GenerationModel.NANO_BANANA3_1K;
         return new ChatEntry.Builder().chatId("chat").userPrompt(action.kind().prompt())
-                .status(ChatEntry.Status.COMPLETED).model(EntryActions.model(action.target()).getDisplayName())
-                .size("1:1").frame(frame).action(action).build();
+                .status(ChatEntry.Status.COMPLETED).model(model.getDisplayName()).size("1:1").frame(frame)
+                .action(action).build();
     }
 
     /*  "Reuse" of an entry with nothing attached before, until the attached images are in  */
@@ -1349,6 +1483,53 @@ class MainWindowFlowsTest {
 
         press(KeyCode.ESCAPE);
         assertFalse(overlay().isVisible());
+    }
+
+    /**
+     * The full view of an entry disables "Cut out" for an image cut out already, with the tooltip saying so: an image
+     * of a cut-out entry and one with transparent pixels, not an opaque one, also not an RGBA PNG whose every alpha
+     * is 0xFF; "Upscale" stays for all of them.
+     */
+    @Test
+    void theFullViewOfAnEntryOffersNoSecondCutOut() throws Exception {
+        Chat chat = createChat("Cut outs");
+        ChatEntry cutOut = addEntry(chat, "cut out", GenerationModel.NANO_BANANA3_1K, 1, 1,
+                new EntryAction(EntryAction.Kind.CUT_OUT, "1K", "source.png"));
+        ChatEntry transparent = addEntry(chat, "transparent", GenerationModel.NANO_BANANA3_1K, 2, 1);
+        ChatEntry opaque = addEntry(chat, "opaque", GenerationModel.NANO_BANANA3_1K, 3, 1);
+        writePng(Path.of(transparent.getImages().get(0).getLocalFilePath()), true);
+        writePng(Path.of(opaque.getImages().get(0).getLocalFilePath()), false);
+        open(chat);
+        String already = I18nManager.getText("tooltip.preview.already.cut.out");
+        assertEquals("Already cut out", already);
+
+        for (ChatEntry entry : List.of(cutOut, transparent, opaque)) {
+            String what = entry.getUserPrompt();
+            waitUntil(what + ": the card shows its image", () -> showsItsImages(card(entry), entry));
+            onFxThread(() -> buttons(card(entry), "mdi2e-eye").get(0).fire());
+            assertEquals(entry.getImages().get(0).getLocalFilePath(), shownImage(), what);
+            if (entry == opaque) {
+
+                /*  the check reads the JPEG thumbnail of the card, or the pixels, in the background  */
+                Thread.sleep(500);
+                onFxThread(() -> {
+                });
+                Button button = onFx(() -> buttons(overlay(), "mdi2c-content-cut").get(0));
+                assertFalse(onFx(button::isDisabled), what);
+                assertEquals(I18nManager.getText("tooltip.preview.cut.out"),
+                        onFx(() -> button.getTooltip().getText()));
+            }
+            else {
+                waitUntil(what + ": cut out disabled",
+                        () -> buttons(overlay(), "mdi2c-content-cut").get(0).isDisabled());
+                Button button = onFx(() -> buttons(overlay(), "mdi2c-content-cut").get(0));
+                assertEquals(already, onFx(() -> button.getParent().getProperties()
+                        .get("javafx.scene.control.Tooltip") instanceof Tooltip tooltip ? tooltip.getText() : null),
+                        what + ": the tooltip of the holder");
+            }
+            assertFalse(onFx(() -> buttons(overlay(), "mdi2a-arrow-expand-all").get(0).isDisabled()), what);
+        }
+        press(KeyCode.ESCAPE);
     }
 
     private void press(KeyCode key) throws Exception {

@@ -78,7 +78,7 @@ public final class EntryActions {
     /**
      * Gets the resolution an action orders for a source, as the full view offers it: "Upscale" one of
      * {@link #UPSCALE_TARGETS} it {@link #upscales}, else the smallest of them it does; "Cut out" one up to
-     * {@link EntryAction#MAX_CUT_OUT}, else the closest of them.
+     * {@link EntryAction#MAX_CUT_OUT}, else the closest of them; without a target the one of {@link #cutOutTarget}.
      *
      * @param kind   the action
      * @param source the pixel size of the source image
@@ -87,8 +87,8 @@ public final class EntryActions {
      */
     public static String allowedTarget(EntryAction.Kind kind, ImageSize source, String target) {
         if (kind == EntryAction.Kind.CUT_OUT)
-            return ModelFamilies.nearest(target, CUT_OUT_TARGETS);
-        if (UPSCALE_TARGETS.contains(target) && upscales(source, target))
+            return target != null ? ModelFamilies.nearest(target, CUT_OUT_TARGETS) : cutOutTarget(source);
+        if (target != null && UPSCALE_TARGETS.contains(target) && upscales(source, target))
             return target;
         return UPSCALE_TARGETS.stream().filter((String candidate) -> upscales(source, candidate)).findFirst()
                 .orElse(null);
@@ -99,19 +99,21 @@ public final class EntryActions {
      * the source and the source as reference image; no thinking level (the API default), as for any order with an
      * attached image.
      *
-     * @param chat      the chat of the source, which takes the new entry
-     * @param kind      the action
-     * @param target    the resolution of the result
-     * @param source    the file of the source image
-     * @param size      the pixel size of the source image
-     * @param reference the source image in Base64, as the request sends it
+     * @param chat        the chat of the source, which takes the new entry
+     * @param kind        the action
+     * @param target      the resolution of the result
+     * @param source      the file of the source image
+     * @param size        the pixel size of the source image
+     * @param reference   the source image in Base64, as the request sends it
+     * @param transparent whether the result gets a transparent background: always for "Cut out", for "Upscale" of a
+     *                    really transparent source
      * @return the order
      */
     public static GenerationOrder order(Chat chat, EntryAction.Kind kind, String target, File source, ImageSize size,
-            String reference) {
+            String reference, boolean transparent) {
         String aspectRatio = AspectRatios.nearest(size.width() + ":" + size.height(), AspectRatios.ALL);
         GenerationOrder.Parameters parameters = new GenerationOrder.Parameters(null, 2, null, false, null, null, null,
-                null, null, null, kind == EntryAction.Kind.CUT_OUT);
+                null, null, null, transparent);
         return new GenerationOrder(chat, kind.prompt(), null, null, false,
                 new GenerationOrder.Target(null, false, aspectRatio, target), model(target).name(), 1, parameters,
                 null, List.of(reference), ChatEntry.Source.UI, List.of(),
