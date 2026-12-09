@@ -97,23 +97,22 @@ public final class EntryActions {
     /**
      * Builds the order of an action: the fixed prompt, Nano Banana 3 at the target resolution, the aspect ratio of
      * the source and the source as reference image; no thinking level (the API default), as for any order with an
-     * attached image.
+     * attached image. "Cut out" gets a transparent background, "Upscale" the one of its source, which the
+     * {@link GenerationService} reads.
      *
-     * @param chat        the chat of the source, which takes the new entry
-     * @param kind        the action
-     * @param target      the resolution of the result
-     * @param source      the file of the source image
-     * @param size        the pixel size of the source image
-     * @param reference   the source image in Base64, as the request sends it
-     * @param transparent whether the result gets a transparent background: always for "Cut out", for "Upscale" of a
-     *                    really transparent source
+     * @param chat      the chat of the source, which takes the new entry
+     * @param kind      the action
+     * @param target    the resolution of the result
+     * @param source    the file of the source image
+     * @param size      the pixel size of the source image
+     * @param reference the source image in Base64, as the request sends it
      * @return the order
      */
     public static GenerationOrder order(Chat chat, EntryAction.Kind kind, String target, File source, ImageSize size,
-            String reference, boolean transparent) {
+            String reference) {
         String aspectRatio = AspectRatios.nearest(size.width() + ":" + size.height(), AspectRatios.ALL);
         GenerationOrder.Parameters parameters = new GenerationOrder.Parameters(null, 2, null, false, null, null, null,
-                null, null, null, transparent);
+                null, null, null, kind == EntryAction.Kind.CUT_OUT);
         return new GenerationOrder(chat, kind.prompt(), null, null, false,
                 new GenerationOrder.Target(null, false, aspectRatio, target), model(target).name(), 1, parameters,
                 null, List.of(reference), ChatEntry.Source.UI, List.of(),

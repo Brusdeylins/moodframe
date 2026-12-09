@@ -219,6 +219,15 @@ class EntryFullViewTest {
                 .findFirst().orElseThrow(() -> new AssertionError("no button " + icon));
     }
 
+    /*  Waits until "Cut out" is enabled, which it is only once the check of the image shown answered  */
+    private static void awaitCutOut(ImagePreviewOverlay overlay) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (onFx(() -> button(overlay, "mdi2c-content-cut").isDisabled())) {
+            assertTrue(System.nanoTime() < end, "Timed out waiting until cut out is enabled");
+            Thread.sleep(20);
+        }
+    }
+
     /*  Shown on the screen: the node and all its parents up to the overlay are visible  */
     private static boolean shows(Node node, ImagePreviewOverlay overlay) {
         for (Node current = node; current != overlay; current = current.getParent())
@@ -249,9 +258,14 @@ class EntryFullViewTest {
         ImagePreviewOverlay overlay = onFx(() -> (ImagePreviewOverlay) pane.getChildren().get(0));
         try {
 
-            /*  Shown and enabled with a key; paging to the second image orders for its entry  */
-            ContextMenu menu = onFx(() -> {
+            /*  Shown and enabled with a key, "Cut out" once its check answered; paging to the second image orders
+                for its entry  */
+            onFx(() -> {
                 fullView.showGallery(paths, captions, entries, 0);
+                return null;
+            });
+            awaitCutOut(overlay);
+            ContextMenu menu = onFx(() -> {
                 for (String icon : List.of("mdi2c-content-cut", "mdi2a-arrow-expand-all")) {
                     assertTrue(shows(button(overlay, icon), overlay), icon);
                     assertFalse(button(overlay, icon).isDisabled(), icon);
@@ -282,6 +296,10 @@ class EntryFullViewTest {
             assertFalse(onFx(fullView::isShowing), "the order closes the full view");
             onFx(() -> {
                 fullView.showGallery(paths, captions, entries, 1);
+                return null;
+            });
+            awaitCutOut(overlay);
+            onFx(() -> {
                 button(overlay, "mdi2c-content-cut").fire();
                 return null;
             });

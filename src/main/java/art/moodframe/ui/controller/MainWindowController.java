@@ -740,7 +740,8 @@ public class MainWindowController implements I18nChangeListener {
     /**
      * Orders "Cut out" or "Upscale" of an image of the full view: Nano Banana 3 with the image as reference image, a
      * new entry in the chat of the image, with a transparent background for "Cut out" and for "Upscale" of a really
-     * transparent image. The image is read and encoded off the JavaFX thread, the order placed on it.
+     * transparent image (see {@link GenerationService#submit}). The image is read and encoded off the JavaFX thread,
+     * the order placed on it.
      *
      * @param chat      the chat of the image
      * @param kind      the action
@@ -757,9 +758,8 @@ public class MainWindowController implements I18nChangeListener {
             AttachedImage attachment = null;
             try {
                 attachment = attachments.attachImage(source, ApiProvider.GOOGLE_GEMINI.getMaxFileSize());
-                boolean transparent = kind == EntryAction.Kind.CUT_OUT || thumbnails.isTransparent(imagePath);
                 return EntryActions.order(chat, kind, target != null ? target : EntryActions.cutOutTarget(size),
-                        source, size, attachment.getBase64Data(), transparent);
+                        source, size, attachment.getBase64Data());
             }
             catch (IOException e) {
                 throw new UncheckedIOException(e);

@@ -122,11 +122,12 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
     private boolean actionsOffered;
     private boolean actionsEnabled;
 
-    /*  The check whether an image is cut out already, which disables "Cut out": the image asked, its pending answer
-        (an older one is dropped) and the answer  */
+    /*  The check whether an image is cut out already, which disables "Cut out" until it answers and for an image cut
+        out already: the image asked, its answer (an older one is dropped), whether it is pending and the answer  */
     private java.util.function.Function<String, java.util.concurrent.CompletableFuture<Boolean>> cutOutCheck;
     private String cutOutCheckedPath;
     private java.util.concurrent.CompletableFuture<Boolean> cutOutAnswer;
+    private boolean cutOutPending;
     private boolean cutOutAlready;
 
     // Zoom control buttons
@@ -1098,11 +1099,13 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         cutOutCheck = alreadyCutOut;
         cutOutCheckedPath = null;
         cutOutAnswer = null;
+        cutOutPending = false;
         cutOutAlready = false;
         updateActionTooltips();
     }
 
-    /*  the actions for an image of an entry, not for a video; "Cut out" disabled for an image cut out already  */
+    /*  the actions for an image of an entry, not for a video; "Cut out" disabled while its check runs and for an image
+        cut out already  */
     private void showActions() {
         String path = currentImagePath();
         boolean shown = actionsOffered && path != null && !path.toLowerCase().endsWith(".mp4");
@@ -1112,25 +1115,37 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         }
         if (shown && !path.equals(cutOutCheckedPath))
             checkCutOut(path);
-        disableAction(cutOutButton, !actionsEnabled || cutOutAlready);
+        disableAction(cutOutButton, !actionsEnabled || cutOutPending || cutOutAlready);
         disableAction(upscaleButton, !actionsEnabled);
     }
 
-    /*  asks whether the shown image is cut out already; the answer counts while no other image was asked meanwhile  */
+    /*  asks whether the shown image is cut out already, pending until it answers (a failed check counts as no); the
+        answer counts while no other image was asked meanwhile, one known already at once, without a flash  */
     private void checkCutOut(String path) {
         cutOutCheckedPath = path;
         cutOutAlready = false;
         updateActionTooltips();
         java.util.concurrent.CompletableFuture<Boolean> answer = cutOutCheck != null ? cutOutCheck.apply(path) : null;
         cutOutAnswer = answer;
-        if (answer != null)
-            answer.thenAccept((Boolean done) -> javafx.application.Platform.runLater(() -> {
+        cutOutPending = answer != null;
+        if (answer == null)
+            return;
+        boolean known = answer.isDone();
+        answer.whenComplete((Boolean done, Throwable failure) -> {
+            Runnable take = () -> {
                 if (cutOutAnswer != answer)
                     return;
-                cutOutAlready = Boolean.TRUE.equals(done);
+                cutOutPending = false;
+                cutOutAlready = failure == null && Boolean.TRUE.equals(done);
                 updateActionTooltips();
-                showActions();
-            }));
+                if (!known)
+                    showActions();
+            };
+            if (known)
+                take.run();
+            else
+                javafx.application.Platform.runLater(take);
+        });
     }
 
     /*  An enabled button shows its own tooltip (it takes the mouse events), a disabled one that of its holder  */

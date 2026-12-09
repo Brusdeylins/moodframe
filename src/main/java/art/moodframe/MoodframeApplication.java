@@ -507,7 +507,7 @@ public class MoodframeApplication extends Application {
             ChatLibrary chats = services.getService(ChatLibrary.class);
             GenerationService generation = new GenerationService(config, chats, services.getService(MoodService.class),
                     services.getService(RequestResponseManager.class), services.getService(ProviderRegistry.class),
-                    services.getService(GenerationWorkers.class).store());
+                    services.getService(ThumbnailManager.class), services.getService(GenerationWorkers.class).store());
             chats.setGenerations(generation::settle);
             return generation;
         });

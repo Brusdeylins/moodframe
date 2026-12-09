@@ -15,6 +15,7 @@ import art.moodframe.model.ModelFamilies;
 import art.moodframe.model.SavedImage;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.chat.ModelLock;
+import art.moodframe.service.chat.ThumbnailManager;
 import art.moodframe.service.library.MoodService;
 import art.moodframe.service.prompt.PromptComposer;
 import art.moodframe.service.provider.ProviderRegistry;
@@ -144,7 +145,24 @@ public class GenerationService {
     private final MoodService moodService;
     private final RequestResponseService requests;
     private final ProviderRegistry providers;
+    private final ThumbnailManager thumbnails;
     private final Executor store;
+
+    /**
+     * Creates the service without a check of the source of "Upscale", whose result is then never transparent.
+     *
+     * @param config      the application configuration (keys, FLUX.2 safety tolerance)
+     * @param chats       adds the entries to their chats and stores them
+     * @param moodService copies the mood into the entry, null for none
+     * @param requests    sends the requests and reports the progress of the entries
+     * @param providers   the providers, which know the prompt limits and the parameters of their models
+     * @param store       stores the new entries, see {@link #GenerationService(ApplicationConfig, ChatLibrary,
+     *                    MoodService, RequestResponseService, ProviderRegistry, ThumbnailManager, Executor)}
+     */
+    public GenerationService(ApplicationConfig config, ChatLibrary chats, MoodService moodService,
+            RequestResponseService requests, ProviderRegistry providers, Executor store) {
+        this(config, chats, moodService, requests, providers, null, store);
+    }
 
     /**
      * Creates the service.
@@ -154,16 +172,20 @@ public class GenerationService {
      * @param moodService copies the mood into the entry, null for none
      * @param requests    sends the requests and reports the progress of the entries
      * @param providers   the providers, which know the prompt limits and the parameters of their models
+     * @param thumbnails  tells whether the source of "Upscale" is really transparent, null for no check (never)
      * @param store       stores the new entries, off the thread that places the order: the store thread of the
      *                    generation ({@link GenerationWorkers#store()}), so the writes of an entry keep their order
+     * @since 2.1.9
      */
     public GenerationService(ApplicationConfig config, ChatLibrary chats, MoodService moodService,
-            RequestResponseService requests, ProviderRegistry providers, Executor store) {
+            RequestResponseService requests, ProviderRegistry providers, ThumbnailManager thumbnails,
+            Executor store) {
         this.config = config;
         this.chats = chats;
         this.moodService = moodService;
         this.requests = requests;
         this.providers = providers;
+        this.thumbnails = thumbnails;
         this.store = store;
     }
 
@@ -341,8 +363,9 @@ public class GenerationService {
      * model, missing key) and the building of the entry and the request run on the calling thread, in memory but for
      * one short read: the copy of the mood looks up a palette without id by its name ({@link MoodService#snapshot}).
      * The entry goes into its chat and the database on the store executor, and only then is the request dispatched,
-     * so its images find the row of their entry. The caller, e.g. the JavaFX thread, never waits for a write: it
-     * shows the entry at once; a caller that needs the entry in the library waits for {@link Submission#stored()}.</p>
+     * so its images find the row of their entry; there, too, "Upscale" reads its source to keep its transparency.
+     * The caller, e.g. the JavaFX thread, never waits for a write: it shows the entry at once; a caller that needs
+     * the entry in the library waits for {@link Submission#stored()}.</p>
      *
      * @param order the order
      * @return the entry with the progress of its storing and its request
@@ -432,8 +455,16 @@ public class GenerationService {
             return null;
         });
 
+        /*  "Upscale" keeps the transparency of its source, whatever the switch shows: its pixels are read on the store
+            thread after the entry is stored, never on the calling one  */
+        EntryAction action = order.action();
+        CompletableFuture<Void> ready = action != null && action.kind() == EntryAction.Kind.UPSCALE
+                ? stored.thenRunAsync(() -> request.setTransparentBackground(thumbnails != null
+                        && thumbnails.isTransparent(action.sourcePath())), store)
+                : stored;
+
         /*  A failed submission is stored as failed with the reason by the requests, whose listeners finish the entry  */
-        CompletableFuture<Void> submitted = stored
+        CompletableFuture<Void> submitted = ready
                 .thenCompose((Void done) -> requests.submitImageGeneration(request, entry, order.attachment()))
                 .whenComplete((Void done, Throwable throwable) -> {
                     if (throwable == null)
@@ -485,9 +516,10 @@ public class GenerationService {
         /*  What the model of the provider takes: resolution tier, references, search, thinking, FLUX, video  */
         int fluxSafetyTolerance = parameters.flux2SafetyTolerance() != null ? parameters.flux2SafetyTolerance()
                 : config.getFlux2SafetyTolerance();
-        /*  "Cut out" asks for a transparent background, "Upscale" for the upscale task  */
+        /*  "Cut out" asks for a transparent background, "Upscale" for the upscale task, whose transparency its source
+            decides (see submit)  */
         EntryAction action = order.action();
-        Boolean transparent = action != null && action.kind() == EntryAction.Kind.CUT_OUT ? Boolean.TRUE
+        Boolean transparent = action != null ? Boolean.valueOf(action.kind() == EntryAction.Kind.CUT_OUT)
                 : parameters.transparentBackground();
         String task = action != null && action.kind() == EntryAction.Kind.UPSCALE ? "UPSCALE" : null;
         providers.get(model.getProvider()).prepare(request, model, new RequestOptions(item,

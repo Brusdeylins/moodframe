@@ -68,6 +68,7 @@ import art.moodframe.service.trash.TrashManager;
 import art.moodframe.ui.brainstorm.BrainstormDialog;
 import art.moodframe.ui.cell.ChatListCell;
 import art.moodframe.ui.cell.MoodGroupListCell;
+import art.moodframe.ui.component.GeminiAdvancedFeaturesSection;
 import art.moodframe.ui.component.SavedImageChoice;
 import art.moodframe.ui.entry.ChatEntryCard;
 import art.moodframe.ui.support.ImageInput;
@@ -410,7 +411,7 @@ class MainWindowFlowsTest {
         requests = TestRequests.create(config, repository, providers, io);
         register(RequestResponseManager.class, requests);
         register(GenerationService.class, new GenerationService(config, chats, moods, requests, providers,
-                Runnable::run));
+                thumbnails, Runnable::run));
 
         /*  the brainstorm and the analysis of an image, on the mocked language models  */
         ApplicationConfig brainstormConfig = config;
@@ -1275,6 +1276,47 @@ class MainWindowFlowsTest {
         assertNotEquals(Boolean.TRUE, requests.get(1).getTransparentBackground(), "the opaque RGBA image");
     }
 
+    /**
+     * "Reuse" of an upscale keeps the transparency of its source as the full view does, whatever the switch
+     * "Transparent background" shows: a transparent source sent with the switch off is ordered with it, an opaque
+     * source sent with the switch on without, as the CHANGELOG promises.
+     */
+    @Test
+    void reusingAnUpscaleKeepsTheTransparencyOfItsSourceOnly() throws Exception {
+        Chat chat = createChat("Reused upscales");
+        open(chat);
+        chooseGemini();
+        Path folder = Files.createDirectories(config.paths().images());
+        String transparent = writePng(folder.resolve("reused-transparent.png"), true);
+        String opaque = writePng(folder.resolve("reused-opaque.png"), false);
+        List<ImageGenerationRequest> requests = new CopyOnWriteArrayList<>();
+        GeminiApiService gemini = ServiceFactory.getInstance().getService(GeminiApiService.class);
+        doAnswer((invocation) -> {
+            requests.add(invocation.getArgument(0));
+            GenerationJobInfo job = new GenerationJobInfo("job-reused-" + requests.size(), "Ready");
+            job.setSynchronous(true);
+            job.setBase64Image(testImage);
+            return CompletableFuture.completedFuture(job);
+        }).when(gemini).submitGenerationRequest(any());
+        GeminiAdvancedFeaturesSection features = onFx(() -> (GeminiAdvancedFeaturesSection) root
+                .lookup(".gemini-advanced-section"));
+        String upscale = EntryAction.Kind.UPSCALE.prompt();
+
+        for (String source : List.of(transparent, opaque)) {
+            boolean switchedOn = source.equals(opaque);
+            EntryAction action = new EntryAction(EntryAction.Kind.UPSCALE, "2K", source);
+            reuseAndAttach(actionEntry(action, null), 1);
+            onFxThread(() -> features.setTransparentBackground(switchedOn));
+            assertEquals(action, onFx(() -> controller.generationPanel().actionToSend(upscale)), source);
+            send(chat, upscale);
+        }
+        assertEquals(2, requests.size());
+        assertEquals("UPSCALE", requests.get(0).getTask());
+        assertEquals(Boolean.TRUE, requests.get(0).getTransparentBackground(), "the transparent source, switch off");
+        assertEquals("UPSCALE", requests.get(1).getTask());
+        assertNotEquals(Boolean.TRUE, requests.get(1).getTransparentBackground(), "the opaque source, switch on");
+    }
+
     /*  writes a gray RGBA PNG of 64 x 36 pixels: every alpha 0xFF, or one pixel fully transparent  */
     private static String writePng(Path file, boolean transparentPixel) throws IOException {
         BufferedImage image = new BufferedImage(64, 36, BufferedImage.TYPE_INT_ARGB);
@@ -1511,25 +1553,32 @@ class MainWindowFlowsTest {
             if (entry == opaque) {
 
                 /*  the check reads the JPEG thumbnail of the card, or the pixels, in the background  */
-                Thread.sleep(500);
-                onFxThread(() -> {
-                });
+                waitUntil(what + ": cut out enabled",
+                        () -> !buttons(overlay(), "mdi2c-content-cut").get(0).isDisabled());
                 Button button = onFx(() -> buttons(overlay(), "mdi2c-content-cut").get(0));
                 assertFalse(onFx(button::isDisabled), what);
                 assertEquals(I18nManager.getText("tooltip.preview.cut.out"),
                         onFx(() -> button.getTooltip().getText()));
             }
             else {
-                waitUntil(what + ": cut out disabled",
-                        () -> buttons(overlay(), "mdi2c-content-cut").get(0).isDisabled());
+
+                /*  disabled at once while the check runs, then for the image cut out already, saying so  */
+                waitUntil(what + ": cut out disabled", () -> {
+                    Button cut = buttons(overlay(), "mdi2c-content-cut").get(0);
+                    return cut.isDisabled() && already.equals(holderTooltip(cut));
+                });
                 Button button = onFx(() -> buttons(overlay(), "mdi2c-content-cut").get(0));
-                assertEquals(already, onFx(() -> button.getParent().getProperties()
-                        .get("javafx.scene.control.Tooltip") instanceof Tooltip tooltip ? tooltip.getText() : null),
-                        what + ": the tooltip of the holder");
+                assertEquals(already, onFx(() -> holderTooltip(button)), what + ": the tooltip of the holder");
             }
             assertFalse(onFx(() -> buttons(overlay(), "mdi2a-arrow-expand-all").get(0).isDisabled()), what);
         }
         press(KeyCode.ESCAPE);
+    }
+
+    /*  the text of the tooltip the holder of a button shows while the button is disabled, null for none  */
+    private static String holderTooltip(Button button) {
+        return button.getParent().getProperties().get("javafx.scene.control.Tooltip") instanceof Tooltip tooltip
+                ? tooltip.getText() : null;
     }
 
     private void press(KeyCode key) throws Exception {

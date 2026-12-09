@@ -63,6 +63,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1220,6 +1221,54 @@ class ImagePreviewOverlayTest {
             });
         }
         assertTrue(uncaught.isEmpty(), () -> "uncaught: " + uncaught);
+    }
+
+    /**
+     * "Cut out" stays disabled while the check whether the shown image is cut out already runs, with its normal
+     * tooltip on its holder: once the check says no it is enabled, once it says yes it stays disabled and says so, and
+     * once it fails it is enabled, as the user may still cut out.
+     */
+    @Test
+    void cutOutIsDisabledWhileItsCheckRuns() throws Exception {
+        Path image = image(dir, "image.png", 640, 480, 0x808080);
+        String already = I18nManager.getText("tooltip.preview.already.cut.out");
+        assertEquals("Already cut out", already);
+        String cutOut = I18nManager.getText("tooltip.preview.cut.out");
+        assertCutOutAfterCheck(image, (CompletableFuture<Boolean> check) -> check.complete(false), true, cutOut);
+        assertCutOutAfterCheck(image, (CompletableFuture<Boolean> check) -> check.complete(true), false, already);
+        assertCutOutAfterCheck(image, (CompletableFuture<Boolean> check) -> check.completeExceptionally(
+                new IllegalStateException("unreadable")), true, cutOut);
+        assertTrue(uncaught.isEmpty(), () -> "uncaught: " + uncaught);
+    }
+
+    /*  Shows an image whose check is held open, answers it and checks "Cut out": its state and its tooltip  */
+    private static void assertCutOutAfterCheck(Path image, Consumer<CompletableFuture<Boolean>> answer,
+            boolean enabled, String tooltip) throws Exception {
+        CompletableFuture<Boolean> check = new CompletableFuture<>();
+        String what = enabled + ", " + tooltip;
+        ImagePreviewOverlay overlay = onFxThread(() -> {
+            ImagePreviewOverlay shown = overlayOfSize(1000, 700);
+            shown.setImageActions(true, true);
+            shown.setCutOutDone((String path) -> check);
+            shown.showImages(List.of(image.toString()), 0);
+            Button button = button(shown, "mdi2c-content-cut");
+            assertTrue(shown(button), what);
+            assertTrue(button.isDisabled(), what + ": disabled while the check runs");
+            assertEquals(I18nManager.getText("tooltip.preview.cut.out"), installedTooltip(button.getParent()),
+                    what + ": the normal tooltip on its holder");
+            return shown;
+        });
+
+        /*  the answer reaches the JavaFX thread before the step queued after it  */
+        answer.accept(check);
+        onFxThread(() -> {
+            Button button = button(overlay, "mdi2c-content-cut");
+            assertEquals(enabled, !button.isDisabled(), what);
+            assertEquals(tooltip, button.getTooltip().getText(), what);
+            assertEquals(enabled ? null : tooltip, installedTooltip(button.getParent()), what + ": its holder");
+            overlay.closeOverlay();
+            return I18nManager.removeChangeListener(overlay);
+        });
     }
 
     @Test
