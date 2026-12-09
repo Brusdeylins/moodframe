@@ -33,14 +33,24 @@ public final class ModelParameters {
     public static final ModelParameter STEPS = new ModelParameter("steps", ModelParameter.Type.INTEGER, 1, 50, 50,
             1, List.of(), "Inference steps");
 
-    /** The thinking level of Nano Banana 2 and Lite. */
+    /** The thinking level of Nano Banana 3, default medium. */
     public static final ModelParameter THINKING_LEVEL = new ModelParameter("thinkingLevel",
-            ModelParameter.Type.CHOICE, null, null, null, null, List.of("minimal", "high"),
+            ModelParameter.Type.CHOICE, null, null, "medium", null, List.of("minimal", "medium", "high"),
             "Thinking before the image");
 
     /** Whether Gemini grounds the image in a Google Search. */
     public static final ModelParameter GOOGLE_SEARCH = new ModelParameter("googleSearch",
             ModelParameter.Type.BOOLEAN, null, null, null, null, List.of(), "Grounds the image in a Google Search");
+
+    /** Whether Nano Banana 3 also grounds the image in a Google image search; only with the Google Search. */
+    public static final ModelParameter IMAGE_SEARCH = new ModelParameter("imageSearch",
+            ModelParameter.Type.BOOLEAN, null, null, null, null, List.of(),
+            "Also grounds the image in a Google image search; only together with googleSearch");
+
+    /** Whether Nano Banana 3 makes the image with a transparent background, a PNG with alpha channel. */
+    public static final ModelParameter TRANSPARENT_BACKGROUND = new ModelParameter("transparentBackground",
+            ModelParameter.Type.BOOLEAN, null, null, null, null, List.of(),
+            "Makes the image with a transparent background (PNG with alpha channel)");
 
     /** The name of the length of a video in seconds, whose choices depend on the model. */
     public static final String VIDEO_SECONDS = "videoSeconds";
@@ -73,6 +83,10 @@ public final class ModelParameters {
             parameters.add(THINKING_LEVEL);
         if (model.supportsGoogleSearch())
             parameters.add(GOOGLE_SEARCH);
+        if (model.supportsImageSearch())
+            parameters.add(IMAGE_SEARCH);
+        if (model.supportsTransparentBackground())
+            parameters.add(TRANSPARENT_BACKGROUND);
         if (model.isVideoModel())
             parameters.add(videoSeconds(model));
         return List.copyOf(parameters);
@@ -104,7 +118,7 @@ public final class ModelParameters {
             }
         }
         List<ModelParameter> all = new ArrayList<>(List.of(SEED, SAFETY_TOLERANCE, PROMPT_UPSAMPLING, GUIDANCE,
-                STEPS, THINKING_LEVEL, GOOGLE_SEARCH));
+                STEPS, THINKING_LEVEL, GOOGLE_SEARCH, IMAGE_SEARCH, TRANSPARENT_BACKGROUND));
         if (video != null)
             all.add(videoSeconds(video));
         return List.copyOf(all);

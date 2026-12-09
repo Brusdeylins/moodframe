@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.9 (unreleased)
+
+### FEATURE
+- Models: Nano Banana 3 (Gemini) at 1K, 2K, 4K and 8K, with the extended aspect ratios, up to 14 reference images and
+  the reasoning levels Minimal, Medium (default) and High
+- Models: Nano Banana 2 and Nano Banana 2 Lite are deprecated; a saved default, "Reuse", the brainstorm and the MCP
+  `generate` tool order the matching Nano Banana 3 resolution instead, old entries keep their model
+- Gemini: "Image search" next to Google Search lets Nano Banana 3 also take web images as references; both cost
+  $0.014 per request with Nano Banana 3
+- Gemini: "Transparent background" makes Nano Banana 3 deliver a PNG with alpha; the full view shows it over a
+  checkerboard, thumbnails over the background of the theme, the download keeps the file as it is
+- Full view: "Cut out" frees the subject on a transparent background and "Upscale" enlarges the image to 2K, 4K or
+  8K, both with Nano Banana 3 and a Gemini API key; the entry shows the action and "Reuse" takes it over
+- MCP: `generate` takes `transparentBackground` and `imageSearch`, `thinkingLevel` takes minimal, medium and high
+
+### IMPROVEMENT
+- Images: an 8K image is decoded in the full view only at the size of the screen, at full size only beyond the fit
+  and released again; images up to 8192 x 8192 pixels are taken in
+
 ## 2.1.8 (2026-12-03)
 
 ### IMPROVEMENT

@@ -100,6 +100,23 @@ class ImageFileStoreTest {
     }
 
     @Test
+    void aTransparentPngIsStoredWithItsAlpha(@TempDir Path dir) throws Exception {
+        BufferedImage cutOut = new BufferedImage(16, 8, BufferedImage.TYPE_INT_ARGB);
+        cutOut.setRGB(15, 7, 0xFF336699);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ImageIO.write(cutOut, "png", bytes);
+
+        ImageFileStore.StoredImage stored = new ImageFileStore(config(dir), null)
+                .writeBase64(Base64.getEncoder().encodeToString(bytes.toByteArray()), image());
+
+        assertEquals("PNG", stored.format());
+        BufferedImage written = ImageIO.read(stored.path().toFile());
+        assertTrue(written.getColorModel().hasAlpha());
+        assertEquals(0, written.getRGB(0, 0) >>> 24);
+        assertEquals(0xFF336699, written.getRGB(15, 7));
+    }
+
+    @Test
     void aGeminiImageGetsTheSizeOfItsFile(@TempDir Path dir) throws Exception {
         GeneratedImage image = image();
 

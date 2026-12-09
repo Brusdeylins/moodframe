@@ -115,8 +115,8 @@ class MainWindowPanelLayoutTest {
 
     private static final List<String> GROUPS = List.of("moodGroupPane", "frameGroupPane", "generationGroupPane");
 
-    /*  models with different fields: the reasoning of Nano Banana 2, the fields of FLUX, the duration of a video  */
-    private static final List<String> MODELS = List.of("Nano Banana Pro", "Nano Banana 2", "FLUX 3 Image",
+    /*  models with different fields: the reasoning of Nano Banana 3, the fields of FLUX, the duration of a video  */
+    private static final List<String> MODELS = List.of("Nano Banana Pro", "Nano Banana 3", "FLUX 3 Image",
             "Gemini Omni");
 
     @TempDir
@@ -732,7 +732,7 @@ class MainWindowPanelLayoutTest {
         Map<String, List<String>> fields = Map.of(
                 "Nano Banana Pro", List.of("model", "geminiAdvancedFeaturesContainer", "imageCountContainer",
                         attachment),
-                "Nano Banana 2", List.of("model", "geminiAdvancedFeaturesContainer", "geminiThinkingLevelContainer",
+                "Nano Banana 3", List.of("model", "geminiAdvancedFeaturesContainer", "geminiThinkingLevelContainer",
                         "imageCountContainer", attachment),
                 "FLUX 3 Image", List.of("model", "flux2SafetyContainer", "seed", "imageCountContainer", attachment),
                 "FLUX.2 [pro]", List.of("model", "bflPromptUpsamplingCheckBox", "flux2SafetyContainer", "seed",
@@ -765,9 +765,10 @@ class MainWindowPanelLayoutTest {
         assertEquals("Model", text("modelLabel"));
         chooseModel("Nano Banana Pro");
         Node grounding = root.lookup("#geminiAdvancedFeaturesContainer").lookup(".check-box");
-        assertEquals("Google Search Grounding", ((CheckBox) grounding).getText());
+        assertEquals("Google Search", ((CheckBox) grounding).getText());
         onFxThread(() -> I18nManager.setLocale(Locale.GERMAN));
         assertEquals("Modell", text("modelLabel"));
+        assertEquals("Google-Suche", ((CheckBox) grounding).getText(), "the switches of Gemini follow the language");
     }
 
     private static boolean unfolded(String id) {

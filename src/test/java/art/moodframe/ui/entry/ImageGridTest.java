@@ -5,8 +5,10 @@ import art.moodframe.model.EntryFrame;
 import art.moodframe.model.EntryMood;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.model.GenerationModel;
+import art.moodframe.service.chat.ThumbnailManager;
 import art.moodframe.ui.support.BoxInset;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.SyntheticPng;
 import javafx.application.Platform;
 import javafx.beans.binding.DoubleBinding;
 import javafx.beans.binding.NumberBinding;
@@ -25,6 +27,8 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollBar;
 import javafx.scene.control.skin.VirtualFlow;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
@@ -34,6 +38,8 @@ import org.kordamp.ikonli.javafx.FontIcon;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -259,6 +265,35 @@ class ImageGridTest {
         assertEquals(2, generating);
         assertEquals(2, failed[0]);
         assertEquals(1, failed[1]);
+    }
+
+    @Test
+    void anImageOf8KIsDecodedAtTheSizeOfAThumbnail() throws Exception {
+        Path file = SyntheticPng.gray(Files.createTempFile("grid-8k-", ".png"), 8192, 8192);
+        try {
+            ChatEntry entry = entry("an 8K image");
+            ImageGrid grid = onFxThread(() -> {
+                ImageGrid shown = new ImageGrid((image) -> file.toString());
+                new Scene(new StackPane(shown), 900, 600);
+                shown.entriesProperty().set(FXCollections.observableArrayList(entry));
+                tiles(shown);
+                return shown;
+            });
+            Image loaded = null;
+            for (int i = 0; i < 200 && loaded == null; i++) {
+                Thread.sleep(50);
+                loaded = onFxThread(() -> grid.lookupAll(".image-view").stream()
+                        .map((node) -> ((ImageView) node).getImage())
+                        .filter((image) -> image != null && image.getProgress() >= 1.0 && !image.isError())
+                        .findFirst().orElse(null));
+            }
+            assertTrue(loaded != null, "the image is decoded");
+            assertEquals(ThumbnailManager.MAX_THUMBNAIL_SIZE, loaded.getWidth());
+            assertEquals(ThumbnailManager.MAX_THUMBNAIL_SIZE, loaded.getHeight());
+        }
+        finally {
+            Files.deleteIfExists(file);
+        }
     }
 
     @Test

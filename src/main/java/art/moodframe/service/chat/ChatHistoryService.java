@@ -378,12 +378,11 @@ public class ChatHistoryService {
     /**
      * Finds the thumbnail of an image in the trash, for an image whose file lies there.
      *
-     * @param thumbnailPath the path of the thumbnail in the thumbnails folder
+     * @param thumbnailPaths the files the thumbnail can have in the thumbnails folder, PNG or JPEG
      * @return the path in the trash, null if the thumbnail is not there
      */
-    public String actualThumbnailPath(String thumbnailPath) {
-        String trashPath = trashManager != null ? trashManager.getTrashPath(thumbnailPath, true) : null;
-        return trashPath != null && new java.io.File(trashPath).exists() ? trashPath : null;
+    public String actualThumbnailPath(List<String> thumbnailPaths) {
+        return trashManager != null ? trashManager.findThumbnailInTrash(thumbnailPaths) : null;
     }
 
     // ===== Storing and deleting, for the UI that does not talk to the repository itself =====

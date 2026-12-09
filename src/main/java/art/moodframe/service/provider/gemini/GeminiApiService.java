@@ -41,15 +41,23 @@ public interface GeminiApiService extends ImageProvider {
     }
 
     /**
-     * Sets the image size of the variant, Google Search grounding, the thinking level (only Nano Banana 2 and Lite
-     * take one, Nano Banana Pro always thinks) and up to 14 reference images; for an Omni video its resolution, the
-     * length (8 seconds without choice), audio and a single video.
+     * Sets the image size of the variant, Google Search grounding, the thinking level (only Nano Banana 3, 2 and Lite
+     * take one, Nano Banana Pro always thinks) and up to 14 reference images; for Nano Banana 3 the image search, the
+     * transparent background and the upscale task, which sends no search tool and hence books no search either; for
+     * an Omni video its resolution, the length (8 seconds without choice), audio and a single video.
      */
     @Override
     default void prepare(ImageGenerationRequest request, GenerationModel model, RequestOptions options) {
+        boolean upscale = model.supportsUpscale() && GeminiImageClient.UPSCALE.equals(options.task());
         request.setImageSize(imageSize(model));
         if (options.googleSearch() != null)
-            request.setEnableGoogleSearch(options.googleSearch());
+            request.setEnableGoogleSearch(!upscale && options.googleSearch());
+        if (model.supportsImageSearch() && options.imageSearch() != null)
+            request.setEnableImageSearch(!upscale && options.imageSearch());
+        if (model.supportsTransparentBackground() && options.transparentBackground() != null)
+            request.setTransparentBackground(options.transparentBackground());
+        if (model.supportsUpscale())
+            request.setTask(options.task());
         request.setThinkingMode(model.parameter(ModelParameters.THINKING_LEVEL.name()) != null
                 && options.thinkingLevel() != null
                 ? options.thinkingLevel().toLowerCase() : null);
@@ -66,25 +74,27 @@ public interface GeminiApiService extends ImageProvider {
     }
 
     /**
-     * Gets the imageSize parameter of the Gemini API for a variant: 512, 1K, 2K or 4K; Lite is capped at 1K.
+     * Gets the imageSize parameter of the Gemini API for a variant: 512, 1K, 2K, 4K or 8K; Lite is capped at 1K.
      *
      * @param model the model
      * @return the image size
      */
     static String imageSize(GenerationModel model) {
         return switch (model) {
-            case GEMINI_PRO_2K, NANO_BANANA2_2K -> "2K";
-            case GEMINI_PRO_4K, NANO_BANANA2_4K -> "4K";
+            case GEMINI_PRO_2K, NANO_BANANA2_2K, NANO_BANANA3_2K -> "2K";
+            case GEMINI_PRO_4K, NANO_BANANA2_4K, NANO_BANANA3_4K -> "4K";
+            case NANO_BANANA3_8K -> "8K";
             case NANO_BANANA2_512 -> "512";
             default -> "1K";
         };
     }
 
-    /** The Google Search grounding of the request and the thinking tokens the answer reports. */
+    /** The Google Search and image search grounding of the request and the thinking tokens the answer reports. */
     @Override
     default ExtraCosts extraCosts(ImageGenerationRequest request, GenerationJobInfo job) {
         return new ExtraCosts(GenerationCost.search(GenerationModel.fromApiModelId(request.getModel()),
-                request.getEnableGoogleSearch()), GenerationCost.reasoning(job.getThinkingTokens()));
+                request.getEnableGoogleSearch(), request.getEnableImageSearch()),
+                GenerationCost.reasoning(job.getThinkingTokens()));
     }
 
     /**

@@ -267,10 +267,12 @@ FLUX.2 [pro] / [max] / [flex] (official BFL guidance):
 - No negative prompts. Hex colors work when tied to an object: "the walls are color #C4725A".
 - For photorealism, camera and lens hints ("35mm f/1.4") help more than "professional photo": set them with a camera block.
 
-Nano Banana / Gemini image models (Nano Banana Pro, Nano Banana 2, Nano Banana):
+Nano Banana / Gemini image models (Nano Banana Pro, Nano Banana 3):
 - Describe the scene as natural sentences, not a keyword list: subject, action, setting, composition,
   lighting, style. Put the most important details first.
 - Text rendering is a strength of the Pro model; quote the exact text.
+- Nano Banana 3 is the current fast model: 1K to 8K, up to 14 reference images, extended aspect ratios
+  (8:1 to 1:8), and a transparent background on request.
 
 FLUX 3 Image / FLUX 3 Image Klein (official BFL guidance):
 - Describe the image as one or a few natural sentences: subject, setting, style, lighting, composition.

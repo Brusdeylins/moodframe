@@ -141,7 +141,8 @@ public class ImageEncoder {
                 String.format("%.2f", scale));
         
         // Create resized image with high quality
-        BufferedImage resized = new BufferedImage(newWidth, newHeight, BufferedImage.TYPE_INT_RGB);
+        int type = original.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+        BufferedImage resized = new BufferedImage(newWidth, newHeight, type);
         Graphics2D g2d = resized.createGraphics();
         
         // Apply high-quality rendering hints

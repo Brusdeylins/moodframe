@@ -71,8 +71,8 @@ public final class ImageImport {
 
     private static final Logger logger = LoggerFactory.getLogger(ImageImport.class);
 
-    /** The most pixels of an image taken in: a 48 MP phone photo or a 61 MP camera image fits. */
-    public static final long MAX_PIXELS = 64_000_000L;
+    /** The most pixels of an image taken in: a 61 MP camera image or an 8K image (8192 x 8192) fits. */
+    public static final long MAX_PIXELS = 67_108_864L;
 
     /** The largest file taken in: 100 MB. */
     public static final long MAX_BYTES = 100L * 1024 * 1024;
@@ -529,8 +529,14 @@ public final class ImageImport {
 
     /*  ===== pixels =====  */
 
-    /*  Alpha counts only if a pixel is not fully opaque; a channel that is only declared does not  */
-    private static boolean hasAlpha(BufferedImage image) {
+    /**
+     * Tells whether an image is transparent: alpha counts only if a pixel is not fully opaque, a channel that is only
+     * declared does not.
+     *
+     * @param image the image
+     * @return true if a pixel is not fully opaque
+     */
+    public static boolean hasAlpha(BufferedImage image) {
         if (!image.getColorModel().hasAlpha())
             return false;
         int width = image.getWidth();

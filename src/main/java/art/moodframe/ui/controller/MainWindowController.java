@@ -4,7 +4,9 @@ import art.moodframe.config.ApplicationConfig;
 import art.moodframe.config.ServiceFactory;
 import art.moodframe.model.ApiProvider;
 import art.moodframe.model.Chat;
+import art.moodframe.model.AttachedImage;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryGroup;
 import art.moodframe.model.Frame;
 import art.moodframe.model.FrameGroup;
@@ -23,6 +25,7 @@ import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.chat.ImageAttachmentService;
 import art.moodframe.service.chat.ImageSizeCheck;
 import art.moodframe.service.chat.ThumbnailManager;
+import art.moodframe.service.generation.EntryActions;
 import art.moodframe.service.generation.GenerationOrder;
 import art.moodframe.service.generation.GenerationService;
 import art.moodframe.service.generation.RequestResponseManager;
@@ -53,6 +56,7 @@ import art.moodframe.ui.support.FxI18n;
 import art.moodframe.ui.support.FxLibraryEvents;
 import art.moodframe.util.I18nChangeListener;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageSize;
 import art.moodframe.util.VersionManager;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
@@ -78,6 +82,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.text.MessageFormat;
 import java.util.List;
 import java.util.Objects;
@@ -391,6 +396,16 @@ public class MainWindowController implements I18nChangeListener {
             }
 
             @Override
+            public boolean takesImageActions() {
+                return config.accounts().hasApiKey(ApiProvider.GOOGLE_GEMINI);
+            }
+
+            @Override
+            public void imageAction(Chat chat, EntryAction.Kind kind, String target, String imagePath) {
+                orderImageAction(chat, kind, target, imagePath);
+            }
+
+            @Override
             public void copySeed(long seed) {
                 generationPanelController.setSeed(seed);
             }
@@ -682,7 +697,7 @@ public class MainWindowController implements I18nChangeListener {
                             selection.resolution()),
                     modelId, generationPanelController.imageCount(), generationPanelController.parameters(),
                     generationPanelController.attachedImage(), images.base64(), ChatEntry.Source.UI,
-                    images.saved()));
+                    images.saved(), generationPanelController.actionToSend(userPrompt)));
         } catch (GenerationService.GenerationException e) {
             switch (e.getFailure()) {
                 case PROMPT_TOO_LONG -> statusBarController.error(I18nManager.getText("status.error.prompt.too.long",
@@ -717,6 +732,53 @@ public class MainWindowController implements I18nChangeListener {
             if (statusMessage.equals(statusKey))
                 statusMessage = I18nManager.getText("status.request.submitted");
             statusBarController.status(statusMessage);
+        }));
+    }
+
+    /**
+     * Orders "Cut out" or "Upscale" of an image of the full view: Nano Banana 3 with the image as reference image, a
+     * new entry in the chat of the image. The image is read and encoded off the JavaFX thread, the order placed on it.
+     *
+     * @param chat      the chat of the image
+     * @param kind      the action
+     * @param target    the resolution of "Upscale", null for "Cut out" (the one closest to the image, at most 4K)
+     * @param imagePath the file of the image
+     */
+    void orderImageAction(Chat chat, EntryAction.Kind kind, String target, String imagePath) {
+        File source = new File(imagePath);
+        CompletableFuture.supplyAsync(() -> {
+            ImageSize size = ImageSize.read(source.toPath());
+            if (size == null)
+                throw new IllegalStateException("The image cannot be read: " + imagePath);
+            ImageAttachmentService attachments = new ImageAttachmentService();
+            AttachedImage attachment = null;
+            try {
+                attachment = attachments.attachImage(source, ApiProvider.GOOGLE_GEMINI.getMaxFileSize());
+                return EntryActions.order(chat, kind, target != null ? target : EntryActions.cutOutTarget(size),
+                        source, size, attachment.getBase64Data());
+            }
+            catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            finally {
+                if (attachment != null)
+                    attachments.discard(attachment);
+            }
+        }, worker).whenComplete((GenerationOrder order, Throwable failure) -> Platform.runLater(() -> {
+            if (failure != null) {
+                logger.warn("The image action {} of {} failed", kind, imagePath, failure);
+                statusBarController.error(I18nManager.getText("status.action.failed"));
+                return;
+            }
+            try {
+                chatViewController.addEntry(generationService.submit(order).entry());
+                statusBarController.status(I18nManager.getText("status.processing.request"));
+            }
+            catch (GenerationService.GenerationException e) {
+                statusBarController.error(e.getFailure() == GenerationService.Failure.MISSING_KEY
+                        ? I18nManager.getText("status.error.api.key.missing")
+                        : I18nManager.getText("status.request.failed"));
+            }
         }));
     }
 

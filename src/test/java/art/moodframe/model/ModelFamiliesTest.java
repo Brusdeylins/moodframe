@@ -25,6 +25,22 @@ class ModelFamiliesTest {
     }
 
     @Test
+    void ordersTheFamilyOfTheSuccessorForAFamilyNoLongerOffered() {
+        for (String family : List.of("Nano Banana 2", GenerationModel.NANO_BANANA2_LITE.getFamilyName(),
+                GenerationModel.GEMINI_FLASH_1K.getFamilyName(), GenerationModel.NANO_BANANA2_2K.getDisplayName()))
+            assertEquals("Nano Banana 3", ModelFamilies.orderableFamilyOf(family), family);
+        assertEquals(GenerationModel.GEMINI_PRO_2K.getFamilyName(),
+                ModelFamilies.orderableFamilyOf(GenerationModel.GEMINI_PRO_2K.getDisplayName()));
+        assertEquals(items.get(2), ModelFamilies.orderableFamilyOf(items.get(2)), "a model of a gateway stays");
+
+        List<String> three = Stream.of(GenerationModel.NANO_BANANA3_1K, GenerationModel.NANO_BANANA3_2K,
+                GenerationModel.NANO_BANANA3_4K, GenerationModel.NANO_BANANA3_8K)
+                .map(GenerationModel::getDisplayName).toList();
+        assertEquals(List.of("1K", "2K", "4K", "8K"), ModelFamilies.resolutionsOf(three, three.get(0)));
+        assertEquals(three.get(3), ModelFamilies.variantFor(three, "Nano Banana 3", "8K", null));
+    }
+
+    @Test
     void offersOnlyTwoAndFourKForQwen() {
         assertEquals(List.of("2K", "4K"), ModelFamilies.resolutionsOf(items, items.get(2)));
         assertEquals(List.of("1K", "4K"), ModelFamilies.resolutionsOf(items, items.get(0)));
@@ -32,7 +48,7 @@ class ModelFamiliesTest {
 
     @Test
     void offersEveryImageResolutionOnceFromSmallToLargeAsTarget() {
-        assertEquals(List.of("512", "768", "1K", "1.5K", "2K", "4K"), ModelFamilies.RESOLUTIONS);
+        assertEquals(List.of("512", "768", "1K", "1.5K", "2K", "4K", "8K"), ModelFamilies.RESOLUTIONS);
     }
 
     @Test
@@ -71,7 +87,8 @@ class ModelFamiliesTest {
 
         /*  A resolution the family does not have takes its closest variant, a target stays as it is  */
         assertEquals("2K", ModelFamilies.targetFor(models, "Gemini Omni", "1440p"), "1080p");
-        assertEquals("4K", ModelFamilies.targetFor(models, "Nano Banana 2", "8K"));
+        assertEquals("4K", ModelFamilies.targetFor(models, "Nano Banana 2", "4K"));
+        assertEquals("8K", ModelFamilies.targetFor(models, "Nano Banana 2", "8K"), "8K is a target of Nano Banana 3");
         assertEquals("2K", ModelFamilies.targetFor(models, "Nano Banana 2", "2K"));
         assertEquals("2K", ModelFamilies.targetFor(models, GenerationModel.FLUX2_PRO.getFamilyName(), "1080p"),
                 "a fixed size: the closest");

@@ -160,12 +160,12 @@ public class GenerationDefaults {
 
     /*  ===== Gemini =====  */
 
-    /** @return the thinking level of the Gemini 3 Pro models, "minimal" (default) or "high" */
+    /** @return the thinking level of Nano Banana 3, "minimal", "medium" (default) or "high" */
     public String getDefaultGeminiThinkingLevel() {
-        return store.get("generation.gemini_thinking_level", "minimal");
+        return store.get("generation.gemini_thinking_level", "medium");
     }
 
-    /** @param level the thinking level, "minimal" or "high" */
+    /** @param level the thinking level, "minimal", "medium" or "high" */
     public void setDefaultGeminiThinkingLevel(String level) {
         store.set("generation.gemini_thinking_level", level);
     }
@@ -178,6 +178,16 @@ public class GenerationDefaults {
     /** @param enabled true to ground the generation with Google Search */
     public void setDefaultGoogleSearchEnabled(boolean enabled) {
         store.set("gemini.default_google_search", String.valueOf(enabled));
+    }
+
+    /** @return true if Nano Banana 3 also grounds the generation in a Google image search (default off) */
+    public boolean getDefaultImageSearchEnabled() {
+        return store.getBoolean("gemini.default_image_search", false);
+    }
+
+    /** @param enabled true to ground the generation of Nano Banana 3 in a Google image search as well */
+    public void setDefaultImageSearchEnabled(boolean enabled) {
+        store.set("gemini.default_image_search", String.valueOf(enabled));
     }
 
     /*  ===== Video (the keys keep the name `veo.` of the first video model, so saved settings stay) =====  */

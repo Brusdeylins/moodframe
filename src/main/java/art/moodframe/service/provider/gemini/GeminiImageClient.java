@@ -3,6 +3,7 @@ package art.moodframe.service.provider.gemini;
 import art.moodframe.model.ApiProvider;
 import art.moodframe.model.GenerationModel;
 import art.moodframe.model.ImageGenerationRequest;
+import art.moodframe.model.ModelParameters;
 import art.moodframe.service.provider.ApiHttpException;
 import art.moodframe.service.provider.GenerationJobInfo;
 import art.moodframe.service.provider.ProviderException;
@@ -29,6 +30,9 @@ import java.util.concurrent.CompletableFuture;
 final class GeminiImageClient {
 
     private static final Logger logger = LoggerFactory.getLogger(GeminiImageClient.class);
+
+    /** The task of Nano Banana 3 that upscales the reference image, see {@link ImageGenerationRequest#getTask()}. */
+    static final String UPSCALE = "UPSCALE";
 
     private final GeminiTransport transport;
 
@@ -152,15 +156,21 @@ final class GeminiImageClient {
     static JSONObject buildRequestBody(ImageGenerationRequest request) {
         JSONObject body = new JSONObject();
 
+        /*  The upscale task of Nano Banana 3 takes the image alone: a text part, an aspect ratio or a tool are
+            refused with HTTP 400, the thinking level has no effect  */
+        boolean upscale = UPSCALE.equals(request.getTask());
+
         // Contents Array
         JSONArray contents = new JSONArray();
         JSONObject content = new JSONObject();
         JSONArray parts = new JSONArray();
 
         // Text Part (Prompt)
-        JSONObject textPart = new JSONObject();
-        textPart.put("text", request.getPrompt());
-        parts.put(textPart);
+        if (!upscale) {
+            JSONObject textPart = new JSONObject();
+            textPart.put("text", request.getPrompt());
+            parts.put(textPart);
+        }
 
         // Image Parts (Gemini supports up to 14 reference images)
         int imageCount = request.getInputImageCount();
@@ -180,57 +190,56 @@ final class GeminiImageClient {
         genConfig.put("responseModalities", new JSONArray().put("IMAGE"));
 
         JSONObject imageConfig = new JSONObject();
-        String validAspectRatio = mapToGeminiAspectRatio(request.getAspectRatio());
-        imageConfig.put("aspectRatio", validAspectRatio);
+        if (!upscale)
+            imageConfig.put("aspectRatio", mapToGeminiAspectRatio(request.getAspectRatio()));
 
         // Model-specific parameters
         String modelId = request.getModel();
+        GenerationModel requestedModel = GenerationModel.fromApiModelId(modelId);
 
-        // Models that support imageSize parameter:
-        // - gemini-3-pro-image (Gemini 3 Pro)
-        // - gemini-3.1-flash-image (Nano Banana 2)
-        // - gemini-3.1-flash-lite-image (Nano Banana 2 Lite, capped at 1K)
-        // gemini-2.5-flash-image does NOT support imageSize
-        if (modelId != null && (modelId.equals("gemini-3-pro-image")
-                || modelId.equals("gemini-3.1-flash-image")
-                || modelId.equals("gemini-3.1-flash-lite-image"))) {
-            // Image size: 512, 1K, 2K, or 4K
+        /*  Every model but Nano Banana 1K (gemini-2.5-flash-image) takes the image size: 512, 1K, 2K, 4K, 8K  */
+        boolean takesImageSize = requestedModel != null && requestedModel.getProvider() == ApiProvider.GOOGLE_GEMINI
+                && requestedModel != GenerationModel.GEMINI_FLASH_1K && !requestedModel.isVideoModel();
+        if (takesImageSize)
             imageConfig.put("imageSize", request.getImageSize() != null ? request.getImageSize() : "1K");
 
-        }
+        /*  Nano Banana 3: a PNG with alpha channel, and the upscale of the reference image to the image size  */
+        if (requestedModel != null && requestedModel.supportsTransparentBackground()
+                && Boolean.TRUE.equals(request.getTransparentBackground()))
+            imageConfig.put("background", "TRANSPARENT");
+        if (upscale && requestedModel != null && requestedModel.supportsUpscale())
+            imageConfig.put("task", UPSCALE);
 
-        // Thinking level: only Nano Banana 2 and Lite accept it, and only "minimal" or "high"
-        // (the API answers HTTP 400 "Thinking level LOW is not supported for this model")
-        GenerationModel thinkingModel = GenerationModel.fromApiModelId(modelId);
+        /*  Thinking level: minimal, medium or high (the API answers HTTP 400 "Thinking level LOW is not supported for
+            this model"), sent as the enum name of the API  */
         String thinkingLevel = request.getThinkingMode();
-        if (thinkingModel != null && thinkingModel.supportsThinkingLevel()
-                && ("minimal".equals(thinkingLevel) || "high".equals(thinkingLevel))) {
-            genConfig.put("thinkingConfig", new JSONObject().put("thinkingLevel", thinkingLevel));
+        if (!upscale && requestedModel != null && requestedModel.supportsThinkingLevel()
+                && thinkingLevel != null && ModelParameters.THINKING_LEVEL.choices().contains(thinkingLevel)) {
+            genConfig.put("thinkingConfig", new JSONObject().put("thinkingLevel",
+                    thinkingLevel.toUpperCase(Locale.ROOT)));
         }
 
         genConfig.put("imageConfig", imageConfig);
         body.put("generationConfig", genConfig);
 
-        // Google Search Grounding (Phase 2). Nano Banana 2 Lite does not support it: the API answers
-        // HTTP 400 "Search as tool is not enabled for this model"
-        GenerationModel requestedModel = GenerationModel.fromApiModelId(request.getModel());
-        if (Boolean.TRUE.equals(request.getEnableGoogleSearch())
+        /*  Google Search grounding, for Nano Banana 3 also in the Google image search. Nano Banana 2 Lite does not
+            support it: the API answers HTTP 400 "Search as tool is not enabled for this model"  */
+        if (!upscale && Boolean.TRUE.equals(request.getEnableGoogleSearch())
                 && (requestedModel == null || requestedModel.supportsGroundingSearch())) {
-            JSONArray tools = new JSONArray();
-            JSONObject searchTool = new JSONObject();
-            searchTool.put("google_search", new JSONObject());
-            tools.put(searchTool);
-            body.put("tools", tools);
-            logger.debug("Enabled Google Search grounding");
+            JSONObject search = new JSONObject();
+            if (requestedModel != null && requestedModel.supportsImageSearch()
+                    && Boolean.TRUE.equals(request.getEnableImageSearch()))
+                search.put("searchTypes", new JSONObject().put("webSearch", new JSONObject())
+                        .put("imageSearch", new JSONObject()));
+            body.put("tools", new JSONArray().put(new JSONObject().put("google_search", search)));
+            logger.debug("Enabled Google Search grounding, image search: {}", search.has("searchTypes"));
         }
 
-        String imageSizeForLog = (modelId != null && (modelId.equals("gemini-3-pro-image")
-                || modelId.equals("gemini-3.1-flash-image")))
-                ? request.getImageSize()
-                : "N/A (Flash model)";
-        logger.debug("Built Gemini request body: model={}, aspectRatio={}, imageSize={}, hasInputImage={}, searchEnabled={}, thinkingMode={}",
-                    modelId, request.getAspectRatio(), imageSizeForLog, request.hasInputImage(),
-                    request.getEnableGoogleSearch(), request.getThinkingMode());
+        logger.debug("Built Gemini request body: model={}, aspectRatio={}, imageSize={}, hasInputImage={}, "
+                + "searchEnabled={}, thinkingMode={}, transparent={}, task={}", modelId, request.getAspectRatio(),
+                takesImageSize ? request.getImageSize() : "N/A", request.hasInputImage(),
+                request.getEnableGoogleSearch(), request.getThinkingMode(), request.getTransparentBackground(),
+                request.getTask());
 
         return body;
     }

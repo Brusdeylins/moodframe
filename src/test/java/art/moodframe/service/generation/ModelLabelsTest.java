@@ -85,6 +85,15 @@ class ModelLabelsTest {
         assertTrue(items.contains(ModelLabels.displayName(GenerationModel.FLUX2_PRO)));
         assertFalse(items.contains(ModelLabels.displayName(GenerationModel.NANO_BANANA2_1K)));
         assertFalse(items.contains(ModelLabels.displayName(GenerationModel.GEMINI_FLASH_1K)), "deprecated");
+
+        /*  with a Gemini key: Nano Banana 3 at all four resolutions, neither Nano Banana 2 nor Lite  */
+        List<String> gemini = ModelLabels.availableItems((ApiProvider provider) -> true, providers);
+        for (GenerationModel model : List.of(GenerationModel.NANO_BANANA3_1K, GenerationModel.NANO_BANANA3_2K,
+                GenerationModel.NANO_BANANA3_4K, GenerationModel.NANO_BANANA3_8K))
+            assertTrue(gemini.contains(ModelLabels.displayName(model)), model.name());
+        for (GenerationModel model : List.of(GenerationModel.NANO_BANANA2_512, GenerationModel.NANO_BANANA2_1K,
+                GenerationModel.NANO_BANANA2_2K, GenerationModel.NANO_BANANA2_4K, GenerationModel.NANO_BANANA2_LITE))
+            assertFalse(gemini.contains(ModelLabels.displayName(model)), model.name());
         assertEquals(GenerationModel.OPENAI_PREFIX + "qwen-image", items.get(items.size() - 1));
         assertTrue(items.stream().limit(items.size() - 1).map(GenerationModel::fromLocalizedDisplayName)
                 .allMatch((GenerationModel model) -> model.getProvider() != ApiProvider.GOOGLE_GEMINI));

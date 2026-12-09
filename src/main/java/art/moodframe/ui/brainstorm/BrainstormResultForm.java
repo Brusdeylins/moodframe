@@ -467,7 +467,7 @@ final class BrainstormResultForm extends VBox {
         /*  A resolution of the model that is no target, as 1080p of a video model, sets the target that selects its
             variant, an unknown one the closest  */
         String wanted = newDraft.getTargetModel();
-        String family = ModelFamilies.familyOf(wanted != null ? wanted : modelBox.getValue());
+        String family = ModelFamilies.orderableFamilyOf(wanted != null ? wanted : modelBox.getValue());
         String resolution = ModelFamilies.targetFor(modelBox.getItems(), family, newDraft.getResolution());
         if (resolution != null) {
             groups.setResolution(resolution);

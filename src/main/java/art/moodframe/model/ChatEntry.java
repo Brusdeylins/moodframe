@@ -70,6 +70,7 @@ public class ChatEntry {
     private EntryFrame frame;
     private Source source = Source.UI;
     private List<String> savedImageIds = List.of();
+    private EntryAction action;
     private boolean promptUpsampling;
     private int safetyTolerance;
     private long seed;
@@ -119,6 +120,7 @@ public class ChatEntry {
         private EntryFrame frame = null;
         private Source source = Source.UI;
         private List<String> savedImageIds = List.of();
+        private EntryAction action = null;
         private boolean promptUpsampling = false;
         private int safetyTolerance = 2;
         private long seed = -1;
@@ -226,6 +228,11 @@ public class ChatEntry {
             return this;
         }
 
+        public Builder action(EntryAction action) {
+            this.action = action;
+            return this;
+        }
+
         public Builder cost(double cost) {
             this.cost = cost;
             return this;
@@ -259,6 +266,7 @@ public class ChatEntry {
             entry.setFrame(frame);
             entry.setSource(source);
             entry.setSavedImageIds(savedImageIds);
+            entry.setAction(action);
             entry.setPromptUpsampling(promptUpsampling);
             entry.setSafetyTolerance(safetyTolerance);
             entry.setSeed(seed);
@@ -430,6 +438,15 @@ public class ChatEntry {
 
     public void setSavedImageIds(List<String> savedImageIds) {
         this.savedImageIds = savedImageIds != null ? List.copyOf(savedImageIds) : List.of();
+    }
+
+    /** The action of the full view the entry was made by ("Cut out", "Upscale"), null for a generation. */
+    public EntryAction getAction() {
+        return action;
+    }
+
+    public void setAction(EntryAction action) {
+        this.action = action;
     }
 
     public boolean isPromptUpsampling() {

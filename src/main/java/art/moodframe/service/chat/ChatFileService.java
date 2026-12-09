@@ -68,14 +68,7 @@ public class ChatFileService implements ChatFiles {
                 continue;
 
             String trashImagePath = trashManager.getTrashPath(imagePath, false);
-            String trashThumbnailPath = null;
-            if (thumbnailManager != null) {
-                String thumbnailPath = thumbnailManager.getThumbnailPath(imagePath);
-                if (thumbnailPath != null)
-                    trashThumbnailPath = trashManager.getTrashPath(thumbnailPath, true);
-            }
-
-            if (trashManager.restoreFromTrash(trashImagePath, trashThumbnailPath))
+            if (trashManager.restoreFromTrash(trashImagePath, trashedThumbnail(imagePath)))
                 restoredCount++;
         }
         logger.info("Restored {} non-deleted images from trash for chat: {} (skipped individually deleted images)",
@@ -88,12 +81,7 @@ public class ChatFileService implements ChatFiles {
             for (GeneratedImage image : images) {
                 String imagePath = image.getLocalFilePath();
                 String trashImagePath = trashManager.getTrashPath(imagePath, false);
-                String trashThumbnailPath = null;
-                if (thumbnailManager != null) {
-                    String thumbnailPath = thumbnailManager.getThumbnailPath(imagePath);
-                    trashThumbnailPath = trashManager.getTrashPath(thumbnailPath, true);
-                }
-                trashManager.permanentlyDelete(trashImagePath, trashThumbnailPath);
+                trashManager.permanentlyDelete(trashImagePath, trashedThumbnail(imagePath));
             }
             return true;
         }
@@ -113,6 +101,12 @@ public class ChatFileService implements ChatFiles {
         if (chatId != null)
             fileManagerService.deleteChatImages(chatId);
         return allDeleted;
+    }
+
+    /*  the thumbnail of an image in the trash, PNG or JPEG, found without the image; null if none is there  */
+    private String trashedThumbnail(String imagePath) {
+        return thumbnailManager != null
+                ? trashManager.findThumbnailInTrash(thumbnailManager.getThumbnailPaths(imagePath)) : null;
     }
 
     @Override

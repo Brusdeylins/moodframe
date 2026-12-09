@@ -3,6 +3,8 @@ package art.moodframe.ui.entry;
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.config.ConfigMocks;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageSize;
+import art.moodframe.util.SyntheticPng;
 import art.moodframe.ui.support.MediaSupport;
 import art.moodframe.ui.support.SystemOpen;
 import art.moodframe.ui.support.ThemeManager;
@@ -22,6 +24,7 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.image.PixelReader;
 import javafx.scene.input.Clipboard;
@@ -35,6 +38,7 @@ import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.text.Text;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -65,6 +69,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.when;
@@ -672,6 +677,86 @@ class ImagePreviewOverlayTest {
             waitUntilLoaded(overlay);
             assertEquals(1600.0, onFxThread(() -> imageView(overlay).getImage().getWidth()));
             assertTrue(onFxThread(() -> imageView(overlay).getBoundsInParent().getWidth()) <= 1000.0);
+        }
+        finally {
+            onFxThread(() -> {
+                overlay.closeOverlay();
+                return I18nManager.removeChangeListener(overlay);
+            });
+        }
+        assertTrue(uncaught.isEmpty(), () -> "uncaught: " + uncaught);
+    }
+
+    /*  A decode of the full pixels the test watches: whether it was cancelled  */
+    private static final class WatchedImage extends Image {
+
+        private volatile boolean cancelled;
+
+        WatchedImage(String url) {
+            super(url, true);
+        }
+
+        @Override
+        public void cancel() {
+            cancelled = true;
+            super.cancel();
+        }
+    }
+
+    @Test
+    void an8KImageIsDecodedBoundedToTheScreenAndInFullOnlyBeyondTheFitOneDecodeAtATime() throws Exception {
+        Path large = SyntheticPng.gray(dir.resolve("8k.png"), 8192, 8192);
+        Path small = image(dir, "small.png", 64, 64, 0x404040);
+        List<WatchedImage> decodes = new CopyOnWriteArrayList<>();
+        List<String> decoded = new CopyOnWriteArrayList<>();
+        ImagePreviewOverlay overlay = onFxThread(() -> {
+            ImagePreviewOverlay created = overlayOfSize(1000, 700);
+            created.fullDecode = (url) -> {
+                decoded.add(url);
+                WatchedImage image = new WatchedImage(small.toUri().toString());
+                decodes.add(image);
+                return image;
+            };
+            created.showImages(List.of(large.toString()), 0);
+            return created;
+        });
+        try {
+            ImageSize bounded = onFxThread(() -> {
+                Screen screen = Screen.getPrimary();
+                return ImagePreviewOverlay.decodeSize(new ImageSize(8192, 8192),
+                        new ImageSize((int) Math.ceil(screen.getBounds().getWidth() * screen.getOutputScaleX()),
+                                (int) Math.ceil(screen.getBounds().getHeight() * screen.getOutputScaleY())));
+            });
+            Image fitted = onFxThread(() -> imageView(overlay).getImage());
+            assertEquals(bounded.width(), fitted.getWidth(), 1.0, "decoded bounded to the screen at the fit");
+            assertEquals(bounded.height(), fitted.getHeight(), 1.0);
+            assertTrue(fitted.getWidth() < 8192);
+            assertTrue(decodes.isEmpty(), "no full decode at the fit");
+
+            /*  each 100 % decodes the full pixels anew, each fit cancels them: never two at once  */
+            for (int round = 1; round <= 3; round++) {
+                onFxThread(() -> {
+                    press(overlay, KeyCode.F);
+                    return null;
+                });
+                assertEquals(round, decodes.size(), "one full decode at 100 %");
+                assertEquals(1, decodes.stream().filter((image) -> !image.cancelled).count(), "one at a time");
+                onFxThread(() -> {
+                    press(overlay, KeyCode.F);
+                    return null;
+                });
+                assertTrue(decodes.stream().allMatch((image) -> image.cancelled), "the fit cancels the full decode");
+                assertSame(fitted, onFxThread(() -> imageView(overlay).getImage()), "the fit shows the bounded image");
+            }
+            assertTrue(decoded.stream().allMatch(large.toFile().toURI().toString()::equals), decoded.toString());
+
+            /*  closing at 100 % cancels the full decode as well  */
+            onFxThread(() -> {
+                press(overlay, KeyCode.F);
+                overlay.closeOverlay();
+                return null;
+            });
+            assertTrue(decodes.stream().allMatch((image) -> image.cancelled));
         }
         finally {
             onFxThread(() -> {

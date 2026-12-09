@@ -373,6 +373,11 @@ class ImageImportTest {
     }
 
     @Test
+    void takesAnImageOf8KIn() {
+        assertTrue(8192L * 8192L <= ImageImport.MAX_PIXELS, "an 8K image of Nano Banana 3 fits");
+    }
+
+    @Test
     void refusesWhatItCannotTakeInWithItsReason() throws Exception {
         assertEquals(Reason.UNSUPPORTED, assertThrows(ImageImportException.class, () -> ImageImport.normalize(
                 text("note.png", "no image at all"))).reason());
@@ -387,11 +392,11 @@ class ImageImportTest {
         Files.write(huge, pngHeaderOnly(10_000, 10_000));
         ImageImportException tooLarge = assertThrows(ImageImportException.class, () -> ImageImport.normalize(huge));
         assertEquals(Reason.TOO_LARGE, tooLarge.reason());
-        assertEquals("The image \"huge.png\" is too large (more than 64 megapixels or 100 MB).", tooLarge.getMessage());
+        assertEquals("The image \"huge.png\" is too large (more than 67 megapixels or 100 MB).", tooLarge.getMessage());
         Locale before = I18nManager.getCurrentLocale();
         try {
             I18nManager.setLocale(Locale.GERMAN);
-            assertEquals("Das Bild „huge.png“ ist zu groß (mehr als 64 Megapixel oder 100 MB).",
+            assertEquals("Das Bild „huge.png“ ist zu groß (mehr als 67 Megapixel oder 100 MB).",
                     tooLarge.getLocalizedMessage());
             assertTrue(new ImageImportException(Reason.UNSUPPORTED, "note.txt", null).getLocalizedMessage()
                     .startsWith("„note.txt“ ist kein Bildformat"));

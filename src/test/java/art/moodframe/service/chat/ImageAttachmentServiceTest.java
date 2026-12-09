@@ -117,4 +117,18 @@ class ImageAttachmentServiceTest {
         assertEquals(ImageImportException.Reason.UNSUPPORTED, assertThrows(ImageImportException.class,
                 () -> service.attachImage(text, ImageAttachmentService.DEFAULT_MAX_FILE_SIZE)).reason());
     }
+
+    @Test
+    void aShrunkImageWithAlphaStaysATransparentPng() throws Exception {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(10, 10, 0xff336699);
+        File png = tempDir.resolve("cut.png").toFile();
+        ImageIO.write(image, "png", png);
+
+        File shrunk = new ImageAttachmentService().shrinkToLimit(png, png.length());
+        BufferedImage read = ImageIO.read(shrunk);
+        assertTrue(shrunk.getName().endsWith(".png"), shrunk.getName());
+        assertTrue(read.getColorModel().hasAlpha());
+        assertEquals(0, read.getRGB(0, 0) >>> 24, "the transparent background stays transparent");
+    }
 }

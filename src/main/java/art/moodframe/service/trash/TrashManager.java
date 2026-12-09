@@ -258,6 +258,21 @@ public class TrashManager {
     }
     
     /**
+     * Finds a thumbnail in the trash among the files it can have.
+     *
+     * @param thumbnailPaths the active files the thumbnail can have, see {@code ThumbnailManager#getThumbnailPaths}
+     * @return the trash path of the first of them that is in the trash, null if none is there
+     */
+    public String findThumbnailInTrash(java.util.List<String> thumbnailPaths) {
+        for (String thumbnailPath : thumbnailPaths) {
+            String trashPath = getTrashPath(thumbnailPath, true);
+            if (trashPath != null && Files.exists(Paths.get(trashPath)))
+                return trashPath;
+        }
+        return null;
+    }
+
+    /**
      * Gets the trash path for a given active file path.
      */
     public String getTrashPath(String activePath, boolean isThumbnail) {

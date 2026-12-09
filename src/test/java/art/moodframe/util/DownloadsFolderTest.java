@@ -32,6 +32,21 @@ class DownloadsFolderTest {
     }
 
     @Test
+    void theCopyOfATransparentImageIsTheSameFile(@TempDir Path dir) throws Exception {
+        java.awt.image.BufferedImage cutOut = new java.awt.image.BufferedImage(16, 8,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        cutOut.setRGB(15, 7, 0xFF336699);
+        File png = dir.resolve("cut-out.png").toFile();
+        javax.imageio.ImageIO.write(cutOut, "png", png);
+        File downloads = dir.resolve("Downloads").toFile();
+
+        String name = DownloadsFolder.copy(png, "Cut out", LocalDateTime.of(2026, 12, 9, 16, 12, 0), downloads);
+
+        assertTrue(java.util.Arrays.equals(Files.readAllBytes(png.toPath()),
+                Files.readAllBytes(downloads.toPath().resolve(name))));
+    }
+
+    @Test
     void cleansTheChatNameForTheFileName() {
         assertEquals("Lighthouse series", DownloadsFolder.chatName("Lighthouse series"));
         assertEquals("ab cd efghi j", DownloadsFolder.chatName(" a/b\\ c:d *?\"e<f>g|h\u0000i\tj "));

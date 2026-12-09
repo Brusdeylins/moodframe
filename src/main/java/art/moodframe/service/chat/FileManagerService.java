@@ -109,18 +109,12 @@ public class FileManagerService {
                 return true; // Not an error - service might not be initialized
             }
 
-            // Get the thumbnail path
-            String thumbnailPath = thumbnailManager.getThumbnailPath(originalImagePath);
-            if (thumbnailPath == null) {
-                return true;
-            }
-
-            // Delete the thumbnail file
-            Path thumbnailFilePath = Paths.get(thumbnailPath);
-            boolean existed = Files.deleteIfExists(thumbnailFilePath);
-
-            if (existed) {
-                logger.debug("Deleted thumbnail file: {}", thumbnailFilePath);
+            // Delete the thumbnail file, PNG or JPEG, without a look at the image, which is gone
+            for (String thumbnailPath : thumbnailManager.getThumbnailPaths(originalImagePath)) {
+                Path thumbnailFilePath = Paths.get(thumbnailPath);
+                if (Files.deleteIfExists(thumbnailFilePath)) {
+                    logger.debug("Deleted thumbnail file: {}", thumbnailFilePath);
+                }
             }
 
             return true;

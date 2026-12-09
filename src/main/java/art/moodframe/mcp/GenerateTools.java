@@ -278,7 +278,11 @@ class GenerateTools {
     private GenerationOrder order(JsonNode arguments, Chat chat, boolean encode)
             throws McpTools.ToolException, IOException {
         String prompt = McpTools.text(arguments, "prompt");
-        String modelId = McpTools.text(arguments, "model");
+
+        /*  A model no longer offered gives way to its successor, which the answer names  */
+        String named = McpTools.text(arguments, "model");
+        GenerationModel orderable = GenerationModel.orderable(GenerationModel.constantOf(named));
+        String modelId = orderable != null ? orderable.name() : named;
         if (generation.availableItems(config, 0).stream()
                 .noneMatch((String item) -> modelId.equals(GenerationModel.idOf(item))))
             throw new McpTools.ToolException("No model with the id '" + modelId + "' to generate with, see "
@@ -376,11 +380,14 @@ class GenerateTools {
         Boolean googleSearch = (Boolean) value(params, model.parameter(ModelParameters.GOOGLE_SEARCH.name()));
         Number videoSeconds = valueOrDefault(params, model.parameter(ModelParameters.VIDEO_SECONDS));
         Boolean upsampling = (Boolean) value(params, model.parameter(ModelParameters.PROMPT_UPSAMPLING.name()));
+        Boolean imageSearch = (Boolean) value(params, model.parameter(ModelParameters.IMAGE_SEARCH.name()));
+        Boolean transparent = (Boolean) value(params, model.parameter(ModelParameters.TRANSPARENT_BACKGROUND.name()));
         int tolerance = safety != null ? safety.intValue() : config.generation().getFlux2SafetyTolerance();
         return new GenerationOrder.Parameters(seed != null ? seed.longValue() : null, tolerance,
                 safety != null ? safety.intValue() : null, upsampling != null && upsampling, thinkingLevel,
                 googleSearch, guidance != null ? guidance.doubleValue() : null,
-                steps != null ? steps.intValue() : null, videoSeconds != null ? videoSeconds.intValue() : null);
+                steps != null ? steps.intValue() : null, videoSeconds != null ? videoSeconds.intValue() : null,
+                imageSearch, transparent);
     }
 
     /*  the value of a parameter the model takes, the default of the settings or the provider without one  */

@@ -123,24 +123,32 @@ public class ImageAttachmentService {
         if (source == null)
             throw new IllegalArgumentException("Cannot read image file - invalid or corrupted");
 
+        /*  An image with alpha (a cut out) stays a PNG with its transparency, every other one becomes a JPEG on white  */
+        boolean alpha = source.getColorModel().hasAlpha();
+        String format = alpha ? "png" : "jpg";
         double scale = Math.min(1.0, Math.sqrt((double) MAX_PIXELS / ((long) source.getWidth() * source.getHeight())));
         for (int attempt = 0; attempt < 5; attempt++) {
             int width  = Math.max(1, (int) Math.floor(source.getWidth() * scale));
             int height = Math.max(1, (int) Math.floor(source.getHeight() * scale));
-            BufferedImage rgb = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            BufferedImage rgb = new BufferedImage(width, height,
+                    alpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
             Graphics2D graphics = rgb.createGraphics();
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            graphics.setColor(Color.WHITE);
-            graphics.fillRect(0, 0, width, height);
+            if (!alpha) {
+                graphics.setColor(Color.WHITE);
+                graphics.fillRect(0, 0, width, height);
+            }
             graphics.drawImage(source, 0, 0, width, height, null);
             graphics.dispose();
 
-            File target = File.createTempFile("attachment-", ".jpg");
+            File target = File.createTempFile("attachment-", "." + format);
             target.deleteOnExit();
-            ImageWriter writer = ImageIO.getImageWritersByFormatName("jpg").next();
+            ImageWriter writer = ImageIO.getImageWritersByFormatName(format).next();
             ImageWriteParam param = writer.getDefaultWriteParam();
-            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-            param.setCompressionQuality(0.92f);
+            if (!alpha) {
+                param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                param.setCompressionQuality(0.92f);
+            }
             try (ImageOutputStream output = ImageIO.createImageOutputStream(target)) {
                 writer.setOutput(output);
                 writer.write(null, new IIOImage(rgb, null, null), param);
@@ -150,8 +158,8 @@ public class ImageAttachmentService {
             }
 
             if (target.length() <= maxFileSize) {
-                logger.info("Attachment {} ({} bytes) re-encoded as JPEG {}x{} ({} bytes)",
-                        file.getName(), file.length(), width, height, target.length());
+                logger.info("Attachment {} ({} bytes) re-encoded as {} {}x{} ({} bytes)",
+                        file.getName(), file.length(), format, width, height, target.length());
                 return target;
             }
             scale *= Math.sqrt((double) maxFileSize / target.length()) * 0.9;

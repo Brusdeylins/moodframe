@@ -48,15 +48,86 @@ class GeminiRequestBodyTest {
     }
 
     @Test
-    void thinkingLevelIsSentOnlyForNanoBanana2AndLiteAndOnlyMinimalOrHigh() throws Exception {
+    void thinkingLevelIsSentOnlyForTheModelsThatTakeItAsTheEnumName() throws Exception {
         JSONObject nb2 = body("gemini-3.1-flash-image", "minimal", false);
-        assertEquals("minimal", nb2.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel"));
+        assertEquals("MINIMAL", nb2.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel"));
         JSONObject lite = body("gemini-3.1-flash-lite-image", "high", false);
-        assertEquals("high", lite.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel"));
+        assertEquals("HIGH", lite.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel"));
 
         assertFalse(body("gemini-3.1-flash-image", "low", false).getJSONObject("generationConfig").has("thinkingConfig"));
         assertFalse(body("gemini-3-pro-image", "high", false).getJSONObject("generationConfig").has("thinkingConfig"));
         assertFalse(body("gemini-3.1-flash-image", null, false).getJSONObject("generationConfig").has("thinkingConfig"));
+    }
+
+    @Test
+    void nanoBanana3TakesEveryImageSizeTheMediumThinkingLevelAndNoSamplingParameters() throws Exception {
+        for (String size : List.of("1K", "2K", "4K", "8K")) {
+            ImageGenerationRequest request = new ImageGenerationRequest("an apple", "gemini-nano-banana-3");
+            request.setImageSize(size);
+            request.setSeed(42L);
+            request.setThinkingMode("medium");
+            JSONObject config = ((JSONObject) build.invoke(service, request)).getJSONObject("generationConfig");
+            assertEquals(size, config.getJSONObject("imageConfig").getString("imageSize"));
+            assertEquals("MEDIUM", config.getJSONObject("thinkingConfig").getString("thinkingLevel"));
+            for (String refused : List.of("temperature", "topP", "topK", "seed"))
+                assertFalse(config.has(refused), refused);
+            assertFalse(config.getJSONObject("imageConfig").has("background"));
+            assertFalse(config.getJSONObject("imageConfig").has("task"));
+        }
+    }
+
+    @Test
+    void nanoBanana3MakesATransparentBackgroundOnlyWhenSwitchedOn() throws Exception {
+        ImageGenerationRequest request = new ImageGenerationRequest("a logo", "gemini-nano-banana-3");
+        request.setTransparentBackground(true);
+        assertEquals("TRANSPARENT", ((JSONObject) build.invoke(service, request)).getJSONObject("generationConfig")
+                .getJSONObject("imageConfig").getString("background"));
+
+        ImageGenerationRequest pro = new ImageGenerationRequest("a logo", "gemini-3-pro-image");
+        pro.setTransparentBackground(true);
+        assertFalse(((JSONObject) build.invoke(service, pro)).getJSONObject("generationConfig")
+                .getJSONObject("imageConfig").has("background"));
+    }
+
+    @Test
+    void theUpscaleSendsTheImageAloneWithTaskAndTargetSize() throws Exception {
+        ImageGenerationRequest request = new ImageGenerationRequest("Upscale the image", "gemini-nano-banana-3");
+        request.setTask("UPSCALE");
+        request.setImageSize("4K");
+        request.setAspectRatio("16:9");
+        request.setThinkingMode("high");
+        request.setEnableGoogleSearch(true);
+        request.setInputImages(List.of("iVBORw0KGgoAAAANSUhEUg"));
+
+        JSONObject body = (JSONObject) build.invoke(service, request);
+        JSONObject imageConfig = body.getJSONObject("generationConfig").getJSONObject("imageConfig");
+        assertEquals("UPSCALE", imageConfig.getString("task"));
+        assertEquals("4K", imageConfig.getString("imageSize"));
+        assertFalse(imageConfig.has("aspectRatio"));
+        assertFalse(body.getJSONObject("generationConfig").has("thinkingConfig"));
+        assertFalse(body.has("tools"));
+        JSONArray parts = body.getJSONArray("contents").getJSONObject(0).getJSONArray("parts");
+        assertEquals(1, parts.length());
+        assertTrue(parts.getJSONObject(0).has("inline_data"));
+    }
+
+    @Test
+    void nanoBanana3GroundsInTheImageSearchOnlyWithTheGoogleSearch() throws Exception {
+        ImageGenerationRequest request = new ImageGenerationRequest("the new stadium", "gemini-nano-banana-3");
+        request.setEnableGoogleSearch(true);
+        request.setEnableImageSearch(true);
+        JSONObject searchTypes = ((JSONObject) build.invoke(service, request)).getJSONArray("tools")
+                .getJSONObject(0).getJSONObject("google_search").getJSONObject("searchTypes");
+        assertTrue(searchTypes.has("webSearch"));
+        assertTrue(searchTypes.has("imageSearch"));
+
+        request.setEnableImageSearch(false);
+        assertFalse(((JSONObject) build.invoke(service, request)).getJSONArray("tools").getJSONObject(0)
+                .getJSONObject("google_search").has("searchTypes"));
+
+        request.setEnableGoogleSearch(false);
+        request.setEnableImageSearch(true);
+        assertFalse(((JSONObject) build.invoke(service, request)).has("tools"));
     }
 
     @Test

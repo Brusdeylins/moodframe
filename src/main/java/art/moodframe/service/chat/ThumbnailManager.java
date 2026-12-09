@@ -1,11 +1,15 @@
 package art.moodframe.service.chat;
 
 import art.moodframe.config.LibraryPaths;
+import art.moodframe.util.ImageImport;
 import art.moodframe.util.ImageSize;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -19,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Collections;
 
@@ -32,7 +37,7 @@ import java.util.Collections;
  * <ul>
  * <li>800x800px maximum dimension thumbnails with aspect ratio
  * preservation, sharp up to 400 pt on a Retina screen</li>
- * <li>JPEG format with 85% quality for optimal size/quality balance</li>
+ * <li>JPEG format with 85% quality for optimal size/quality balance, PNG for a transparent image</li>
  * <li>Background thumbnail generation using thread pool</li>
  * <li>Retroactive thumbnail creation for existing images</li>
  * <li>Thread-safe operations with concurrent processing</li>
@@ -58,6 +63,7 @@ public class ThumbnailManager {
 
     // Thumbnail configuration constants
     private static final String THUMBNAIL_FORMAT = "jpg";
+    private static final String ALPHA_THUMBNAIL_FORMAT = "png";
     private static final String THUMBNAIL_SUFFIX = "_thumb";
     private static final int MAX_CACHE_SIZE = 300; // LRU cache limit (increased for large chats with 200+ images)
 
@@ -156,7 +162,7 @@ public class ThumbnailManager {
                     new IOException("Original image file does not exist: " + originalImagePath));
         }
 
-        // Generate thumbnail file path
+        // The thumbnail on disk, of either format
         String thumbnailPath = generateThumbnailPath(originalImagePath);
         File thumbnailFile = new File(thumbnailPath);
 
@@ -176,7 +182,7 @@ public class ThumbnailManager {
         // Generate thumbnail asynchronously
         CompletableFuture<File> thumbnailFuture = CompletableFuture.supplyAsync(() -> {
             try {
-                return generateThumbnail(originalFile, thumbnailFile);
+                return generateThumbnail(originalFile);
             } catch (IOException e) {
                 logger.error("Failed to generate thumbnail for: {}", originalImagePath, e);
                 throw new RuntimeException(e);
@@ -215,7 +221,7 @@ public class ThumbnailManager {
             if (Math.max(thumbnail.width(), thumbnail.height()) >= Math.max(full.width, full.height))
                 return false;
             try {
-                generateThumbnail(originalFile, thumbnailFile);
+                generateThumbnail(originalFile);
                 return true;
             }
             catch (IOException e) {
@@ -226,36 +232,51 @@ public class ThumbnailManager {
     }
 
     /**
-     * Generates a thumbnail file path based on the original image path.
+     * Generates a thumbnail file path based on the original image path: the thumbnail on disk, the PNG first, else
+     * the JPEG, also while neither exists. It never reads the original, which may be in the trash or gone.
      *
      * @param originalImagePath the original image path
      * @return the thumbnail file path
      */
     private String generateThumbnailPath(String originalImagePath) {
-        File originalFile = new File(originalImagePath);
-        String filename = originalFile.getName();
+        List<String> paths = getThumbnailPaths(originalImagePath);
+        return Files.exists(Path.of(paths.get(0))) ? paths.get(0) : paths.get(1);
+    }
+
+    /**
+     * Gets the two files the thumbnail of an image can have: the PNG of a transparent image and the JPEG of an
+     * opaque one. Only creating a thumbnail reads the image and decides its format, so the trash and the deletion
+     * find the thumbnail of an image that is gone.
+     *
+     * @param originalImagePath the original image path
+     * @return the PNG and the JPEG file, in this order; empty for no path
+     */
+    public List<String> getThumbnailPaths(String originalImagePath) {
+        if (originalImagePath == null || originalImagePath.trim().isEmpty())
+            return List.of();
+        String filename = new File(originalImagePath).getName();
 
         // Remove extension and add thumbnail suffix
         int lastDotIndex = filename.lastIndexOf('.');
         String nameWithoutExtension = lastDotIndex > 0 ? filename.substring(0, lastDotIndex) : filename;
-
-        String thumbnailFilename = nameWithoutExtension + THUMBNAIL_SUFFIX + "." + THUMBNAIL_FORMAT;
-        return thumbnailDirectory.resolve(thumbnailFilename).toString();
+        String thumbnailName = nameWithoutExtension + THUMBNAIL_SUFFIX + ".";
+        return List.of(thumbnailDirectory.resolve(thumbnailName + ALPHA_THUMBNAIL_FORMAT).toString(),
+                thumbnailDirectory.resolve(thumbnailName + THUMBNAIL_FORMAT).toString());
     }
 
     /**
-     * Generates a thumbnail from the original image file.
+     * Generates a thumbnail from the original image file: a PNG for an image with a pixel that is not fully opaque,
+     * as JPEG would turn its transparency black, else a JPEG; a thumbnail of the other format goes.
      *
-     * @param originalFile  the original image file
-     * @param thumbnailFile the target thumbnail file
+     * @param originalFile the original image file
      * @return the generated thumbnail file
      * @throws IOException if thumbnail generation fails
      */
-    private File generateThumbnail(File originalFile, File thumbnailFile) throws IOException {
+    private File generateThumbnail(File originalFile) throws IOException {
         long startTime = System.currentTimeMillis();
 
         // Read original image
-        BufferedImage originalImage = ImageIO.read(originalFile);
+        BufferedImage originalImage = readSubsampled(originalFile);
         if (originalImage == null) {
             throw new IOException("Cannot read image file: " + originalFile.getAbsolutePath());
         }
@@ -265,10 +286,13 @@ public class ThumbnailManager {
                 originalImage.getWidth(), originalImage.getHeight());
 
         // Create high-quality thumbnail using bicubic interpolation
+        boolean alpha = ImageImport.hasAlpha(originalImage);
+        List<String> paths = getThumbnailPaths(originalFile.getAbsolutePath());
+        File thumbnailFile = new File(paths.get(alpha ? 0 : 1));
         BufferedImage thumbnailImage = new BufferedImage(
                 thumbnailDimensions.width,
                 thumbnailDimensions.height,
-                BufferedImage.TYPE_INT_RGB);
+                alpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
 
         Graphics2D g2d = thumbnailImage.createGraphics();
         try {
@@ -287,8 +311,9 @@ public class ThumbnailManager {
             g2d.dispose();
         }
 
-        // Write thumbnail as JPEG with specified quality
-        writeThumbnailToFile(thumbnailImage, thumbnailFile);
+        // Write thumbnail as JPEG with specified quality, or as PNG
+        writeThumbnailToFile(thumbnailImage, thumbnailFile, alpha ? ALPHA_THUMBNAIL_FORMAT : THUMBNAIL_FORMAT);
+        Files.deleteIfExists(Path.of(paths.get(alpha ? 1 : 0)));
 
         long originalSize = originalFile.length();
         long thumbnailSize = thumbnailFile.length();
@@ -299,6 +324,37 @@ public class ThumbnailManager {
         logger.debug("Generated thumbnail in {}ms, compression ratio: {:.2f}", duration, compressionRatio);
 
         return thumbnailFile;
+    }
+
+    /**
+     * Reads an image for its thumbnail: one beyond 4K (an 8K image takes 268 MB decoded) only every n-th pixel, still
+     * twice the thumbnail size, so the bicubic scaling stays smooth.
+     *
+     * @param file the image file
+     * @return the image, or {@code null} if no reader takes it
+     * @throws IOException if reading fails
+     */
+    static BufferedImage readSubsampled(File file) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(file)) {
+            java.util.Iterator<ImageReader> readers = input != null ? ImageIO.getImageReaders(input) : null;
+            if (readers == null || !readers.hasNext())
+                return null;
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int width  = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                ImageReadParam param = reader.getDefaultReadParam();
+                if ((long) width * height > 4096L * 4096L) {
+                    int step = Math.max(1, Math.max(width, height) / (MAX_THUMBNAIL_SIZE * 2));
+                    param.setSourceSubsampling(step, step, 0, 0);
+                }
+                return reader.read(0, param);
+            }
+            finally {
+                reader.dispose();
+            }
+        }
     }
 
     /**
@@ -337,7 +393,8 @@ public class ThumbnailManager {
      * @param thumbnailFile  the target file
      * @throws IOException if writing fails
      */
-    private void writeThumbnailToFile(BufferedImage thumbnailImage, File thumbnailFile) throws IOException {
+    private void writeThumbnailToFile(BufferedImage thumbnailImage, File thumbnailFile, String format)
+            throws IOException {
         // Create parent directory if it doesn't exist
         File parentDir = thumbnailFile.getParentFile();
         if (parentDir != null && !parentDir.exists()) {
@@ -348,7 +405,7 @@ public class ThumbnailManager {
             gets half a file  */
         Path temporary = Files.createTempFile(thumbnailFile.getAbsoluteFile().toPath().getParent(), "thumb-", ".tmp");
         try {
-            ImageIO.write(thumbnailImage, THUMBNAIL_FORMAT, temporary.toFile());
+            ImageIO.write(thumbnailImage, format, temporary.toFile());
             Files.move(temporary, thumbnailFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE);
         }
@@ -486,7 +543,8 @@ public class ThumbnailManager {
                 }
 
                 File[] thumbnailFiles = thumbnailDir
-                        .listFiles((dir, name) -> name.toLowerCase().endsWith("_thumb.jpg"));
+                        .listFiles((dir, name) -> name.toLowerCase().endsWith("_thumb.jpg")
+                                || name.toLowerCase().endsWith("_thumb.png"));
 
                 if (thumbnailFiles == null || thumbnailFiles.length == 0) {
                     return 0;
@@ -496,7 +554,7 @@ public class ThumbnailManager {
                     try {
                         // Extract original filename from thumbnail name
                         String thumbnailName = thumbnailFile.getName();
-                        String originalName = thumbnailName.replace("_thumb.jpg", "");
+                        String originalName = thumbnailName.replace("_thumb.jpg", "").replace("_thumb.png", "");
 
                         // Try to find corresponding original file with various extensions
                         String[] possibleExtensions = { ".PNG", ".png", ".JPG", ".jpg", ".JPEG", ".jpeg", ".WebP",

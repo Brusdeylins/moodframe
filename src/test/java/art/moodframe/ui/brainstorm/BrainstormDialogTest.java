@@ -417,8 +417,8 @@ class BrainstormDialogTest {
 
     @Test
     void showsAndAdoptsTheVariantOfTheVideoResolutionOfTheDraftAndTheImageResolutionAsBefore() throws Exception {
-        List<GenerationModel> models = List.of(GenerationModel.FLUX2_PRO, GenerationModel.NANO_BANANA2_1K,
-                GenerationModel.NANO_BANANA2_2K, GenerationModel.OMNI_720P, GenerationModel.OMNI_1080P);
+        List<GenerationModel> models = List.of(GenerationModel.FLUX2_PRO, GenerationModel.NANO_BANANA3_1K,
+                GenerationModel.NANO_BANANA3_2K, GenerationModel.OMNI_720P, GenerationModel.OMNI_1080P);
         BrainstormContext context = new BrainstormContext(List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), models, "Target model: x", models.stream().map(ModelLabels::displayName).toList(),
                 Set.of(), List.of(), List.of());
@@ -452,7 +452,8 @@ class BrainstormDialogTest {
         assertEquals("2K", video.get().resolution(), "the target that selects 1080p in the main window as well");
         assertEquals(ModelLabels.displayName(GenerationModel.OMNI_1080P), closest.get().targetModel(),
                 "a resolution the model does not have takes the closest variant");
-        assertEquals(ModelLabels.displayName(GenerationModel.NANO_BANANA2_2K), image.get().targetModel());
+        assertEquals(ModelLabels.displayName(GenerationModel.NANO_BANANA3_2K), image.get().targetModel(),
+                "a draft naming Nano Banana 2 takes its successor");
         assertEquals("2K", image.get().resolution(), "an image resolution goes into the target as before");
     }
 

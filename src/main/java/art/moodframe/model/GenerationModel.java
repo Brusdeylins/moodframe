@@ -290,6 +290,48 @@ public enum GenerationModel {
             0.034,
             "Fastest, most cost-efficient image generation, capped at 1K resolution"),
 
+    // ===== NANO BANANA 3 MODELS (gemini-nano-banana-3, GA 2026-12-08, successor of Nano Banana 2 and Lite) =====
+
+    /**
+     * Nano Banana 3 1K - Fast image generation, list price $0.0336 per image (standard tier).
+     */
+    NANO_BANANA3_1K(
+            "Nano Banana 3 1K - Fast ($0.0336)",
+            "gemini-nano-banana-3",
+            ApiProvider.GOOGLE_GEMINI,
+            0.0336,
+            "Fast image generation at 1K resolution with transparent output, up to 14 reference images"),
+
+    /**
+     * Nano Banana 3 2K - Standard quality, list price $0.0504 per image.
+     */
+    NANO_BANANA3_2K(
+            "Nano Banana 3 2K - Standard ($0.0504)",
+            "gemini-nano-banana-3",
+            ApiProvider.GOOGLE_GEMINI,
+            0.0504,
+            "Standard quality image generation at 2K resolution with transparent output"),
+
+    /**
+     * Nano Banana 3 4K - High quality, list price $0.113 per image.
+     */
+    NANO_BANANA3_4K(
+            "Nano Banana 3 4K - High Quality ($0.113)",
+            "gemini-nano-banana-3",
+            ApiProvider.GOOGLE_GEMINI,
+            0.113,
+            "High quality image generation at 4K resolution with transparent output"),
+
+    /**
+     * Nano Banana 3 8K - Print quality (8192 px long edge), list price $0.3402 per image.
+     */
+    NANO_BANANA3_8K(
+            "Nano Banana 3 8K - Print ($0.3402)",
+            "gemini-nano-banana-3",
+            ApiProvider.GOOGLE_GEMINI,
+            0.3402,
+            "Print quality image generation at 8K resolution with transparent output"),
+
     // ===== GEMINI OMNI VIDEO MODELS (replaced Veo 3.1, which Google shut down on 2026-10-22) =====
     // The enum price is the price per second of video. Calibrated with live requests: output tokens per second
     // are 1,931 (360p), 5,792 (720p), 8,688 (1080p) and 17,376 (4k) at $17.50 per 1M video tokens.
@@ -386,7 +428,10 @@ public enum GenerationModel {
         } else if (provider == ApiProvider.GOOGLE_GEMINI) {
             // Gemini models - distinguish resolution by enum name suffix
             String enumName = name();
-            if (enumName.contains("4K")) {
+            if (enumName.contains("8K")) {
+                this.maxMegapixels = 64;
+                this.maxResolution = 8192;
+            } else if (enumName.contains("4K")) {
                 this.maxMegapixels = 16;
                 this.maxResolution = 4096;
             } else if (enumName.contains("2K")) {
@@ -647,22 +692,59 @@ public enum GenerationModel {
 
     /**
      * Checks if this model accepts the extended aspect ratios 1:4, 4:1, 1:8 and 8:1 in addition to the
-     * standard Gemini ratios (Nano Banana 2 and Nano Banana 2 Lite, both confirmed with live requests).
+     * standard Gemini ratios (Nano Banana 2 and Nano Banana 2 Lite, both confirmed with live requests, and Nano
+     * Banana 3).
      *
-     * @return true for Nano Banana 2 and Nano Banana 2 Lite
+     * @return true for Nano Banana 2, Nano Banana 2 Lite and Nano Banana 3
      */
     public boolean supportsExtendedAspectRatios() {
-        return apiModelId.equals("gemini-3.1-flash-image") || apiModelId.equals("gemini-3.1-flash-lite-image");
+        return apiModelId.equals("gemini-3.1-flash-image") || apiModelId.equals("gemini-3.1-flash-lite-image")
+            || isNanoBanana3();
     }
 
     /**
-     * Checks if the thinking level of this image model can be chosen (minimal or high). Nano Banana Pro
-     * always thinks and cannot be controlled, the API rejects the level LOW for Nano Banana 2.
+     * Checks if the thinking level of this image model can be chosen (Nano Banana 3: minimal, medium or high; Nano
+     * Banana 2: minimal or high). Nano Banana Pro always thinks and cannot be controlled.
      *
-     * @return true for Nano Banana 2 and Nano Banana 2 Lite
+     * @return true for Nano Banana 2, Nano Banana 2 Lite and Nano Banana 3
      */
     public boolean supportsThinkingLevel() {
         return supportsExtendedAspectRatios();
+    }
+
+    /**
+     * Checks if this model can make an image with a transparent background (PNG with alpha channel).
+     *
+     * @return true for Nano Banana 3
+     * @since 2.1.9
+     */
+    public boolean supportsTransparentBackground() {
+        return isNanoBanana3();
+    }
+
+    /**
+     * Checks if this model grounds an image in a Google image search besides the Google Search.
+     *
+     * @return true for Nano Banana 3
+     * @since 2.1.9
+     */
+    public boolean supportsImageSearch() {
+        return isNanoBanana3();
+    }
+
+    /**
+     * Checks if this model upscales an image to a larger resolution, keeping composition and aspect ratio.
+     *
+     * @return true for Nano Banana 3
+     * @since 2.1.9
+     */
+    public boolean supportsUpscale() {
+        return isNanoBanana3();
+    }
+
+    /*  whether this is a variant of Nano Banana 3  */
+    private boolean isNanoBanana3() {
+        return apiModelId.equals("gemini-nano-banana-3");
     }
 
     /**
@@ -937,10 +1019,39 @@ public enum GenerationModel {
      * Whether the provider announced to shut this model down. Such models stay in the enum so that
      * existing chat entries can still be read, but they are no longer offered for selection.
      *
-     * @return true for Nano Banana 1K (gemini-2.5-flash-image, shutdown 2026-10-02)
+     * @return true for Nano Banana 1K (gemini-2.5-flash-image, shutdown 2026-10-02), Nano Banana 2 and Nano Banana 2
+     *         Lite (replaced by Nano Banana 3)
      */
     public boolean isDeprecated() {
-        return this == GEMINI_FLASH_1K;
+        return this == GEMINI_FLASH_1K || this == NANO_BANANA2_LITE || getFamilyName().equals("Nano Banana 2");
+    }
+
+    /**
+     * Gets the model that takes the place of a model no longer offered (see {@link #isDeprecated()}): a stored or
+     * ordered choice of it switches to the successor.
+     *
+     * @return the Nano Banana 3 variant of the same resolution for Nano Banana 2 1K, 2K and 4K, Nano Banana 3 1K for
+     *         Nano Banana 2 512, Nano Banana 2 Lite and Nano Banana 1K; null for the models still offered
+     * @since 2.1.9
+     */
+    public GenerationModel successor() {
+        return switch (this) {
+            case NANO_BANANA2_2K -> NANO_BANANA3_2K;
+            case NANO_BANANA2_4K -> NANO_BANANA3_4K;
+            case GEMINI_FLASH_1K, NANO_BANANA2_512, NANO_BANANA2_1K, NANO_BANANA2_LITE -> NANO_BANANA3_1K;
+            default -> null;
+        };
+    }
+
+    /**
+     * Gets the model to order for a model: its successor if it is no longer offered, else itself.
+     *
+     * @param model the model (may be null)
+     * @return the model to order, null for null
+     * @since 2.1.9
+     */
+    public static GenerationModel orderable(GenerationModel model) {
+        return model != null && model.successor() != null ? model.successor() : model;
     }
 
     /**
@@ -976,6 +1087,7 @@ public enum GenerationModel {
             case GEMINI_FLASH_1K -> "Nano Banana";
             case GEMINI_PRO_2K, GEMINI_PRO_4K -> "Nano Banana Pro";
             case NANO_BANANA2_512, NANO_BANANA2_1K, NANO_BANANA2_2K, NANO_BANANA2_4K -> "Nano Banana 2";
+            case NANO_BANANA3_1K, NANO_BANANA3_2K, NANO_BANANA3_4K, NANO_BANANA3_8K -> "Nano Banana 3";
             case OMNI_360P, OMNI_720P, OMNI_1080P, OMNI_4K -> "Gemini Omni";
             default -> {
                 /*  Without variants the name is the display name up to the tagline: "FLUX.2 [pro] - ... ($0.03)"  */
@@ -994,12 +1106,14 @@ public enum GenerationModel {
     public String getResolutionLabel() {
         return switch (this) {
             case FLUX3_IMAGE_768, FLUX3_KLEIN_768 -> "768";
-            case FLUX3_IMAGE_1K, FLUX3_KLEIN_1K, GEMINI_FLASH_1K, NANO_BANANA2_1K, NANO_BANANA2_LITE -> "1K";
+            case FLUX3_IMAGE_1K, FLUX3_KLEIN_1K, GEMINI_FLASH_1K, NANO_BANANA2_1K, NANO_BANANA2_LITE,
+                 NANO_BANANA3_1K -> "1K";
             case FLUX3_IMAGE_1_5K, FLUX3_KLEIN_1_5K -> "1.5K";
             case FLUX3_IMAGE_2K, FLUX3_KLEIN_2K -> "2K";
             case FLUX3_IMAGE_4K, FLUX3_KLEIN_4K -> "4K";
-            case GEMINI_PRO_2K, NANO_BANANA2_2K -> "2K";
-            case GEMINI_PRO_4K, NANO_BANANA2_4K, OMNI_4K -> "4K";
+            case GEMINI_PRO_2K, NANO_BANANA2_2K, NANO_BANANA3_2K -> "2K";
+            case GEMINI_PRO_4K, NANO_BANANA2_4K, NANO_BANANA3_4K, OMNI_4K -> "4K";
+            case NANO_BANANA3_8K -> "8K";
             case NANO_BANANA2_512 -> "512";
             case OMNI_360P -> "360p";
             case OMNI_720P -> "720p";

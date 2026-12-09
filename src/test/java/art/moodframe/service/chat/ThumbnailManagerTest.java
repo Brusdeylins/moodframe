@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -19,7 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The size of new and old thumbnails and their enlargement on demand. */
+/**
+ * The size of new and old thumbnails and their enlargement on demand; the format by real transparency: a PNG for an
+ * image with a pixel that is not fully opaque, else a JPEG, never both.
+ */
 class ThumbnailManagerTest {
 
     @TempDir
@@ -93,5 +97,73 @@ class ThumbnailManagerTest {
         assertFalse(thumbnails.enlargeThumbnail(images.resolve("missing.png").toString()).get(30, TimeUnit.SECONDS));
         assertEquals(new ImageSize(600, 300), thumbnailSize(small));
         assertEquals(new ImageSize(800, 800), thumbnailSize(large));
+    }
+
+    /** Writes a PNG with an alpha channel, transparent in its left tenth or fully opaque. */
+    private static String withAlpha(String name, boolean transparent) throws Exception {
+        BufferedImage image = new BufferedImage(1000, 500, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++)
+                image.setRGB(x, y, transparent && x < 100 ? 0x00000000 : 0xFF336699);
+        }
+        File file = images.resolve(name + ".png").toFile();
+        ImageIO.write(image, "png", file);
+        return file.getAbsolutePath();
+    }
+
+    private static Path png(String original) {
+        return Path.of(thumbnails.getThumbnailPaths(original).get(0));
+    }
+
+    private static Path jpeg(String original) {
+        return Path.of(thumbnails.getThumbnailPaths(original).get(1));
+    }
+
+    @Test
+    void anOpaqueRgbaPngGetsAJpegThumbnailAndOneWithTransparentPixelsAPng() throws Exception {
+        String opaque = withAlpha("screenshot", false);
+        String transparent = withAlpha("cut-out", true);
+
+        assertEquals(jpeg(opaque).toFile(), thumbnails.getThumbnail(opaque).get(30, TimeUnit.SECONDS));
+        assertEquals(png(transparent).toFile(), thumbnails.getThumbnail(transparent).get(30, TimeUnit.SECONDS));
+        assertFalse(Files.exists(png(opaque)));
+        assertFalse(Files.exists(jpeg(transparent)));
+        assertTrue(ImageIO.read(png(transparent).toFile()).getColorModel().hasAlpha(), "the alpha stays");
+        assertEquals(0, ImageIO.read(png(transparent).toFile()).getRGB(0, 0) >>> 24, "the left edge stays transparent");
+        assertEquals(png(transparent).toString(), thumbnails.getThumbnailPath(transparent));
+        assertEquals(jpeg(opaque).toString(), thumbnails.getThumbnailPath(opaque));
+    }
+
+    @Test
+    void theJpegThumbnailOfAnOpaqueRgbaPngStaysAsItIs() throws Exception {
+        String opaque = withAlpha("old-screenshot", false);
+        Path thumbnail = jpeg(opaque);
+        ImageIO.write(new BufferedImage(800, 400, BufferedImage.TYPE_INT_RGB), "jpg", thumbnail.toFile());
+        long modified = new File(opaque).lastModified() + 1000;
+        assertTrue(thumbnail.toFile().setLastModified(modified));
+
+        assertTrue(thumbnails.thumbnailExists(opaque));
+        assertEquals(thumbnail.toFile(), thumbnails.getThumbnail(opaque).get(30, TimeUnit.SECONDS));
+        assertEquals(modified, thumbnail.toFile().lastModified(), "not created anew");
+        assertFalse(Files.exists(png(opaque)));
+    }
+
+    @Test
+    void aThumbnailWrittenInTheOtherFormatLeavesNoStaleOneBehind() throws Exception {
+        String image = withAlpha("changing", true);
+        Path oldJpeg = jpeg(image);
+        ImageIO.write(new BufferedImage(800, 400, BufferedImage.TYPE_INT_RGB), "jpg", oldJpeg.toFile());
+        assertTrue(oldJpeg.toFile().setLastModified(new File(image).lastModified() - 60_000));
+
+        /*  the image became transparent after its JPEG thumbnail: a PNG takes its place  */
+        assertEquals(png(image).toFile(), thumbnails.getThumbnail(image).get(30, TimeUnit.SECONDS));
+        assertFalse(Files.exists(oldJpeg));
+
+        /*  and opaque again: the JPEG comes back, the PNG goes  */
+        assertTrue(png(image).toFile().setLastModified(new File(image).lastModified() - 60_000));
+        withAlpha("changing", false);
+        assertTrue(new File(image).setLastModified(png(image).toFile().lastModified() + 60_000));
+        assertEquals(jpeg(image).toFile(), thumbnails.getThumbnail(image).get(30, TimeUnit.SECONDS));
+        assertFalse(Files.exists(png(image)));
     }
 }

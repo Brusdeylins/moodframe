@@ -103,7 +103,7 @@ public final class BrainstormPromptBuilder {
         return "- FLUX 3 Image and FLUX 3 Image Klein: " + String.join(", ", AspectRatios.FLUX_3) + "\n"
                 + "- FLUX.2 models: " + String.join(", ", AspectRatios.BFL) + "\n"
                 + "- Nano Banana (Gemini image) models: " + String.join(", ", AspectRatios.GEMINI) + "\n"
-                + "- Nano Banana 2 and Nano Banana 2 Lite models: " + String.join(", ", AspectRatios.NANO_BANANA_2) + "\n"
+                + "- Nano Banana 3 models: " + String.join(", ", AspectRatios.NANO_BANANA_2) + "\n"
                 + "- OpenAI image models (gpt-image, dall-e): " + String.join(", ", AspectRatios.OPENAI) + "\n"
                 + "- Other OpenAI models (gateway, e.g. Qwen-Image): " + String.join(", ", AspectRatios.OPENAI_COMPATIBLE) + "\n"
                 + "- Video models (Gemini Omni): " + String.join(", ", AspectRatios.VIDEO);

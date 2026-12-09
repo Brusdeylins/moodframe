@@ -1,14 +1,20 @@
 package art.moodframe.ui.entry;
 
 import art.moodframe.config.ApplicationConfig;
+import art.moodframe.service.generation.EntryActions;
 import art.moodframe.ui.support.FxI18n;
+import art.moodframe.ui.support.ThemeManager;
 import art.moodframe.util.I18nChangeListener;
 import art.moodframe.util.I18nManager;
+import art.moodframe.util.ImageSize;
 import javafx.geometry.BoundingBox;
 import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -23,6 +29,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -101,6 +109,18 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
     private Button downloadButton; // Download image with format selection
     private Button editThisButton; // Create new prompt from current image
 
+    /*  "Cut out" and "Upscale" of Nano Banana 3, each in a holder that shows its tooltip also while disabled  */
+    private Button cutOutButton;
+    private Button upscaleButton;
+    private StackPane cutOutHolder;
+    private StackPane upscaleHolder;
+    private final Tooltip cutOutTooltip = new Tooltip();
+    private final Tooltip upscaleTooltip = new Tooltip();
+
+    /*  whether the shown images offer the actions (those of an entry), and whether they can order (a Gemini key)  */
+    private boolean actionsOffered;
+    private boolean actionsEnabled;
+
     // Zoom control buttons
     private Button zoom100Button; // 100% zoom (1:1 pixel ratio)
 
@@ -114,6 +134,19 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
     /*  the image decoded in the background that is shown once it is done, null while none is loading  */
     private Image loadingImage;
+    private final javafx.scene.layout.Region checker = new javafx.scene.layout.Region();
+    private final javafx.beans.property.BooleanProperty transparent = new javafx.beans.property.SimpleBooleanProperty();
+
+    /*  An image beyond 4K is decoded bounded to the screen; its full pixels only beyond the fit, released at the
+        fit and when another image is shown  */
+    static final long BOUNDED_PIXELS = 4096L * 4096L;
+    private ImageSize boundedSize;
+    private String boundedPath;
+    private Image fittedImage;
+    private Image fullImage;
+
+    /*  decodes the full pixels of a bounded image beyond the fit; the tests watch the decodes  */
+    java.util.function.Function<String, Image> fullDecode;
 
     /*  whether full-size images are decoded in the background; the tests of the layout decode them at once  */
     private final boolean decodeInBackground;
@@ -134,6 +167,8 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
     private Runnable onPrevChatRequested; // Navigate to previous chat entry with images
     private Runnable onNextChatRequested; // Navigate to next chat entry with images
     private Consumer<String> onEditThisRequested; // Create new prompt from current image path
+    private Consumer<String> onCutOutRequested; // Cut out the current image path
+    private java.util.function.BiConsumer<String, String> onUpscaleRequested; // Upscale the path to a resolution
     private Consumer<String> onDownloadRequested; // Download the current image path
     private Consumer<String> onStatusMessage; // Forward status messages to the main window footer
 
@@ -166,6 +201,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
     ImagePreviewOverlay(ApplicationConfig config, boolean decodeInBackground) {
         this.config = config;
         this.decodeInBackground = decodeInBackground;
+        this.fullDecode = (url) -> new Image(url, decodeInBackground);
         getStyleClass().add("image-preview-overlay");
 
         setVisible(false);
@@ -212,6 +248,14 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         /*  The mood frame lies behind the image, its glow takes the place of the former drop shadow  */
         moodFrame = new PreviewFrame();
         displayLayer.getChildren().add(moodFrame);
+
+        /*  A checkerboard lies under a transparent image only, in the colors of the theme  */
+        checker.setManaged(false);
+        checker.setMouseTransparent(true);
+        checker.translateXProperty().bind(imageView.translateXProperty());
+        checker.translateYProperty().bind(imageView.translateYProperty());
+        checker.visibleProperty().bind(imageView.visibleProperty().and(transparent));
+        displayLayer.getChildren().add(checker);
 
         displayLayer.getChildren().add(imageView);
         StackPane.setAlignment(imageView, Pos.CENTER);
@@ -341,6 +385,16 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         editThisButton.getStyleClass().addAll("icon-button", "preview-button");
         editThisButton.setTooltip(new Tooltip(I18nManager.getText("tooltip.preview.edit.image")));
 
+        /*  "Cut out" and "Upscale" (with its menu of targets) next to the edit pencil  */
+        cutOutButton = actionButton("mdi2c-content-cut");
+        upscaleButton = actionButton("mdi2a-arrow-expand-all");
+        cutOutHolder = new StackPane(cutOutButton);
+        upscaleHolder = new StackPane(upscaleButton);
+        Tooltip.install(cutOutHolder, cutOutTooltip);
+        Tooltip.install(upscaleHolder, upscaleTooltip);
+        updateActionTooltips();
+        showActions();
+
         // Toggle Zoom button (100% <-> Fit to screen) - top right, next to close button
         zoom100Button = new Button();
         FontIcon zoomToggleIcon = new FontIcon("mdi2m-magnify-plus"); // Start with magnify-plus icon (means: will go to
@@ -373,7 +427,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
                 closeButton,
                 prevImageButton, nextImageButton,
                 prevChatButton, nextChatButton,
-                downloadButton, editThisButton,
+                downloadButton, editThisButton, cutOutHolder, upscaleHolder,
                 zoom100Button, video.playPauseButton(), galleryInfo, video.fallback());
 
         // Set absolute positions using AnchorPane constraints
@@ -421,6 +475,11 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
         AnchorPane.setTopAnchor(editThisButton, 20.0);
         AnchorPane.setLeftAnchor(editThisButton, 80.0); // 30 + 40 + 10 margin from download button
+
+        AnchorPane.setTopAnchor(cutOutHolder, 20.0);
+        AnchorPane.setLeftAnchor(cutOutHolder, 130.0);
+        AnchorPane.setTopAnchor(upscaleHolder, 20.0);
+        AnchorPane.setLeftAnchor(upscaleHolder, 180.0);
 
         // Play/Pause button - bottom center (positioned via layout listener)
         Button playPauseButton = video.playPauseButton();
@@ -486,6 +545,15 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
             editCurrentImage();
             requestFocus(); // Restore focus for keyboard shortcuts
         });
+
+        cutOutButton.setOnAction(e -> {
+            String path = currentImagePath();
+            if (path != null && onCutOutRequested != null) {
+                onCutOutRequested.accept(path);
+                closeOverlay();
+            }
+        });
+        upscaleButton.setOnAction(e -> showUpscaleMenu());
 
         // Toggle Zoom button handlers - use only setOnAction for cleaner event handling
         zoom100Button.setOnAction(e -> {
@@ -719,8 +787,8 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
             return;
 
         // Get original image dimensions
-        double originalWidth = imageView.getImage().getWidth();
-        double originalHeight = imageView.getImage().getHeight();
+        double originalWidth = pixelWidth();
+        double originalHeight = pixelHeight();
 
         /*  The display size at the zoom level, rounded to whole device pixels  */
         double displayWidth = displayLayer.snapPositionX(originalWidth * zoom.zoom());
@@ -737,7 +805,68 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         // Manually center the image since setManaged(false) disables automatic
         // centering
         placeImage();
+        sharpen();
+    }
 
+    /*  the pixel size of the image shown, also of one decoded bounded  */
+    private double pixelWidth() {
+        return boundedSize != null ? boundedSize.width() : imageView.getImage().getWidth();
+    }
+
+    private double pixelHeight() {
+        return boundedSize != null ? boundedSize.height() : imageView.getImage().getHeight();
+    }
+
+    /*  A bounded image gets its full pixels in the background once zoomed beyond the fit, and lets them go at the
+        fit again; the display size stays, so nothing jumps  */
+    private void sharpen() {
+        if (boundedSize == null)
+            return;
+        if (zoom.zoom() <= zoom.fit() + 0.01) {
+            dropFullImage();
+            if (imageView.getImage() != fittedImage)
+                imageView.setImage(fittedImage);
+            return;
+        }
+        if (fullImage != null)
+            return;
+        Image full = fullDecode.apply(new File(boundedPath).toURI().toString());
+        fullImage = full;
+        Runnable show = () -> {
+            if (fullImage == full && !full.isError())
+                imageView.setImage(full);
+        };
+        if (full.getProgress() >= 1.0)
+            show.run();
+        else
+            full.progressProperty().addListener((obs, oldProgress, progress) -> {
+                if (progress.doubleValue() >= 1.0)
+                    show.run();
+            });
+    }
+
+    /*  stops a decode of the full pixels still running, so at most one runs, and lets them go  */
+    private void dropFullImage() {
+        if (fullImage != null)
+            fullImage.cancel();
+        fullImage = null;
+    }
+
+    /**
+     * The size to decode an image at: its own one up to {@link #BOUNDED_PIXELS}, else bounded to the screen in
+     * device pixels, keeping the aspect ratio.
+     *
+     * @param size   the pixel size of the image
+     * @param screen the screen size in device pixels
+     * @return the size to decode at, or {@code null} for the full size
+     */
+    static ImageSize decodeSize(ImageSize size, ImageSize screen) {
+        if (size == null || (long) size.width() * size.height() <= BOUNDED_PIXELS)
+            return null;
+        double scale = Math.min(1.0, Math.min((double) screen.width() / size.width(),
+                (double) screen.height() / size.height()));
+        return new ImageSize(Math.max(1, (int) Math.round(size.width() * scale)),
+                Math.max(1, (int) Math.round(size.height() * scale)));
     }
 
     /*  The image lies centered in the safe area, moved by the pan, with its edges on device pixels (also at a screen
@@ -753,6 +882,21 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         double y = area.getCenterY() - imageView.getFitHeight() / 2 + imageView.getTranslateY();
         imageView.setLayoutX(displayLayer.snapPositionX(x) - imageView.getTranslateX());
         imageView.setLayoutY(displayLayer.snapPositionY(y) - imageView.getTranslateY());
+        checker.resizeRelocate(imageView.getLayoutX(), imageView.getLayoutY(), imageView.getFitWidth(),
+                imageView.getFitHeight());
+    }
+
+    /*  the checkerboard of 8 px squares in the light or the dark theme  */
+    static javafx.scene.paint.ImagePattern checkerboard(boolean dark) {
+        javafx.scene.paint.Color light = dark ? javafx.scene.paint.Color.web("#3a3a3a")
+                : javafx.scene.paint.Color.web("#ffffff");
+        javafx.scene.paint.Color shade = dark ? javafx.scene.paint.Color.web("#2a2a2a")
+                : javafx.scene.paint.Color.web("#d9d9d9");
+        javafx.scene.image.WritableImage tile = new javafx.scene.image.WritableImage(16, 16);
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++)
+                tile.getPixelWriter().setColor(x, y, (x / 8 + y / 8) % 2 == 0 ? light : shade);
+        return new javafx.scene.paint.ImagePattern(tile, 0, 0, 16, 16, false);
     }
 
     /*  The frame surrounds the video once its size is known, else the image, and nothing while neither shows  */
@@ -780,7 +924,8 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         double right  = AnchorPane.getRightAnchor(nextImageButton) + nextImageButton.prefWidth(-1) + gap;
         double top    = gap;
         double bottom = gap;
-        for (Region node : List.of(downloadButton, editThisButton, zoom100Button, closeButton, prevChatButton))
+        for (Region node : List.of(downloadButton, editThisButton, cutOutHolder, upscaleHolder, zoom100Button,
+                closeButton, prevChatButton))
             if (node.isVisible())
                 top = Math.max(top, AnchorPane.getTopAnchor(node) + node.prefHeight(-1) + gap);
         for (Region node : List.of(nextChatButton, video.playPauseButton(), galleryInfo))
@@ -825,7 +970,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
         /*  The available preview area is the safe area between the buttons  */
         Bounds area = safeArea();
-        zoom.limit(image.getWidth(), image.getHeight(), area.getWidth(), area.getHeight());
+        zoom.limit(pixelWidth(), pixelHeight(), area.getWidth(), area.getHeight());
     }
 
     /**
@@ -877,6 +1022,97 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
         if (onDownloadRequested != null)
             onDownloadRequested.accept(imagePaths.get(currentImageIndex));
+    }
+
+    /*  a white icon button of the bar at the top left  */
+    private static Button actionButton(String icon) {
+        Button button = new Button();
+        FontIcon graphic = new FontIcon(icon);
+        graphic.setIconSize(20);
+        graphic.setIconColor(javafx.scene.paint.Color.WHITE);
+        button.setGraphic(graphic);
+        button.getStyleClass().addAll("icon-button", "preview-button");
+        return button;
+    }
+
+    /*  the file of the shown image, null without one  */
+    private String currentImagePath() {
+        if (imagePaths == null || currentImageIndex < 0 || currentImageIndex >= imagePaths.size())
+            return null;
+        return imagePaths.get(currentImageIndex);
+    }
+
+    /*  the targets of "Upscale" with their price, those not larger than the image (or 8K from a small one) disabled  */
+    private void showUpscaleMenu() {
+        String path = currentImagePath();
+        ImageSize size = path != null ? ImageSize.read(Path.of(path)) : null;
+        if (size == null)
+            return;
+        ContextMenu menu = new ContextMenu();
+        for (String target : EntryActions.UPSCALE_TARGETS) {
+            MenuItem item = new MenuItem(I18nManager.getText("preview.upscale.target", target,
+                    I18nManager.formatCost(EntryActions.model(target).getPricePerImage())));
+            item.setDisable(!EntryActions.upscales(size, target));
+            item.setOnAction(e -> {
+                if (onUpscaleRequested != null) {
+                    onUpscaleRequested.accept(path, target);
+                    closeOverlay();
+                }
+            });
+            menu.getItems().add(item);
+        }
+        menu.show(upscaleButton, javafx.geometry.Side.BOTTOM, 0, 4);
+    }
+
+    /**
+     * Offers "Cut out" and "Upscale" for the images shown: those of an entry, not a video; they order only with a key
+     * of Google Gemini, else they are disabled and their tooltip names the key.
+     *
+     * @param offered whether the shown images offer the actions
+     * @param enabled whether the actions can order
+     */
+    public void setImageActions(boolean offered, boolean enabled) {
+        actionsOffered = offered;
+        actionsEnabled = enabled;
+        updateActionTooltips();
+        showActions();
+    }
+
+    /*  the actions for an image of an entry, not for a video  */
+    private void showActions() {
+        String path = currentImagePath();
+        boolean shown = actionsOffered && path != null && !path.toLowerCase().endsWith(".mp4");
+        for (StackPane holder : List.of(cutOutHolder, upscaleHolder)) {
+            holder.setVisible(shown);
+            holder.setManaged(shown);
+        }
+        cutOutButton.setDisable(!actionsEnabled);
+        upscaleButton.setDisable(!actionsEnabled);
+    }
+
+    /*  the tooltips of the actions, naming the missing key while they cannot order  */
+    private void updateActionTooltips() {
+        String noKey = actionsEnabled ? "" : "\n" + I18nManager.getText("tooltip.preview.action.no.key");
+        cutOutTooltip.setText(I18nManager.getText("tooltip.preview.cut.out") + noKey);
+        upscaleTooltip.setText(I18nManager.getText("tooltip.preview.upscale") + noKey);
+    }
+
+    /**
+     * Sets the callback of "Cut out".
+     *
+     * @param callback takes the file of the image
+     */
+    public void setOnCutOutRequested(Consumer<String> callback) {
+        this.onCutOutRequested = callback;
+    }
+
+    /**
+     * Sets the callback of "Upscale".
+     *
+     * @param callback takes the file of the image and the target resolution
+     */
+    public void setOnUpscaleRequested(java.util.function.BiConsumer<String, String> callback) {
+        this.onUpscaleRequested = callback;
     }
 
     /**
@@ -1035,6 +1271,8 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
                     /*  an image still loading is not shown anymore  */
                     loadingImage = null;
+                    release();
+                    transparent.set(false);
                     video.load(imageFile);
                 } else {
                     // Stop any playing video first
@@ -1042,23 +1280,29 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
                     /*  The full-size image is decoded in the background; the previous image stays until it is
                         done, then zoom and pan start anew from its pixel size  */
-                    Image image = new Image(imageFile.toURI().toString(), decodeInBackground);
+                    ImageSize size = ImageSize.read(imageFile.toPath());
+                    ImageSize bounded = decodeSize(size, screenSize());
+                    Image image = bounded == null ? new Image(imageFile.toURI().toString(), decodeInBackground)
+                            : new Image(imageFile.toURI().toString(), bounded.width(), bounded.height(), true, true,
+                                    decodeInBackground);
+                    ImageSize full = bounded == null ? null : size;
                     loadingImage = image;
                     if (image.getProgress() >= 1.0 || image.isError())
-                        showLoaded(image, imagePath);
+                        showLoaded(image, imagePath, full);
                     else
                         image.progressProperty().addListener((obs, oldProgress, progress) -> {
                             if (progress.doubleValue() >= 1.0)
-                                showLoaded(image, imagePath);
+                                showLoaded(image, imagePath, full);
                         });
                     image.errorProperty().addListener((obs, wasError, error) -> {
                         if (error)
-                            showLoaded(image, imagePath);
+                            showLoaded(image, imagePath, full);
                     });
                 }
 
                 // Update navigation state
                 updateNavigationState();
+                showActions();
 
             } catch (Exception e) {
                 logger.error("Failed to load media: {}", imagePath, e);
@@ -1073,8 +1317,9 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
      *
      * @param image     the decoded image, or one that failed
      * @param imagePath its path, for the log
+     * @param fullSize  the pixel size of an image decoded bounded, else {@code null}
      */
-    private void showLoaded(Image image, String imagePath) {
+    private void showLoaded(Image image, String imagePath, ImageSize fullSize) {
         if (loadingImage != image)
             return;
         loadingImage = null;
@@ -1082,6 +1327,14 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
             logger.error("Failed to load media: {}", imagePath, image.getException());
             return;
         }
+        release();
+        transparent.set(mayBeTransparent(new File(imagePath)));
+        if (transparent.get())
+            checker.setBackground(new javafx.scene.layout.Background(new javafx.scene.layout.BackgroundFill(
+                    checkerboard(ThemeManager.isDarkTheme(ThemeManager.getCurrentTheme())), null, null)));
+        boundedSize = fullSize;
+        boundedPath = fullSize != null ? imagePath : null;
+        fittedImage = fullSize != null ? image : null;
         imageView.setImage(image);
 
         // Show image, hide video
@@ -1096,6 +1349,53 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
         // Update zoom button state for new image
         updateZoomButtonState();
+    }
+
+    /*  lets the pixels of a bounded image go  */
+    private void release() {
+        boundedSize = null;
+        boundedPath = null;
+        fittedImage = null;
+        dropFullImage();
+    }
+
+    /**
+     * Tells whether an image may be transparent, read from its PNG header alone: an alpha channel (color type 4 or 6)
+     * or a {@code tRNS} chunk before the image data. An opaque one hides the checkerboard under it anyway.
+     *
+     * @param image the image file
+     * @return true for a PNG that may be transparent
+     */
+    static boolean mayBeTransparent(File image) {
+        if (!image.getName().toLowerCase().endsWith(".png"))
+            return false;
+        try (java.io.DataInputStream in = new java.io.DataInputStream(
+                new java.io.BufferedInputStream(new java.io.FileInputStream(image)))) {
+            in.skipNBytes(8);
+            while (true) {
+                int length = in.readInt();
+                String type = new String(in.readNBytes(4), java.nio.charset.StandardCharsets.US_ASCII);
+                if (type.equals("tRNS"))
+                    return true;
+                if (type.equals("IDAT") || type.equals("IEND"))
+                    return false;
+                byte[] data = in.readNBytes(length);
+                if (type.equals("IHDR") && data.length > 9 && (data[9] == 4 || data[9] == 6))
+                    return true;
+                in.skipNBytes(4);
+            }
+        }
+        catch (IOException e) {
+            return false;
+        }
+    }
+
+    /*  the screen of the overlay in device pixels  */
+    private ImageSize screenSize() {
+        javafx.stage.Screen screen = javafx.stage.Screen.getPrimary();
+        Rectangle2D bounds = screen.getBounds();
+        return new ImageSize((int) Math.ceil(bounds.getWidth() * screen.getOutputScaleX()),
+                (int) Math.ceil(bounds.getHeight() * screen.getOutputScaleY()));
     }
 
     /** Whether an image is still decoded in the background, for the tests. */
@@ -1273,6 +1573,8 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
 
         // Clear image to free memory, also one still loading
         loadingImage = null;
+        release();
+        transparent.set(false);
         imageView.setImage(null);
         imagePaths = null;
         captions = null;
@@ -1370,8 +1672,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
             return;
 
         Bounds area = safeArea();
-        zoom.refit(imageView.getImage().getWidth(), imageView.getImage().getHeight(), area.getWidth(),
-                area.getHeight());
+        zoom.refit(pixelWidth(), pixelHeight(), area.getWidth(), area.getHeight());
         applyZoom();
         constrainImagePosition();
     }
@@ -1379,7 +1680,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
     /*  The icons of the buttons are white on the dark overlay, whatever the theme says  */
     private void forceWhiteIcons() {
         for (Button button : List.of(closeButton, prevImageButton, nextImageButton, prevChatButton, nextChatButton,
-                downloadButton, editThisButton, zoom100Button, video.playPauseButton()))
+                downloadButton, editThisButton, cutOutButton, upscaleButton, zoom100Button, video.playPauseButton()))
             if (button.getGraphic() instanceof FontIcon icon) {
                 icon.setIconColor(javafx.scene.paint.Color.WHITE);
                 icon.setStyle("-fx-icon-color: white; -ikonli-icon-color: white;");
@@ -1425,6 +1726,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         if (editThisButton != null) {
             editThisButton.setTooltip(new Tooltip(I18nManager.getText("tooltip.preview.edit.image")));
         }
+        updateActionTooltips();
 
         // Zoom button tooltip is dynamic - update current state
         updateZoomButtonState();

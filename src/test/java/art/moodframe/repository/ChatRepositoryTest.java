@@ -3,6 +3,7 @@ package art.moodframe.repository;
 import art.moodframe.database.DatabaseManager;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryMood;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.model.Mood;
@@ -100,6 +101,32 @@ class ChatRepositoryTest {
 
         ChatEntry without = save(new ChatEntry.Builder().chatId(chat().getId()).userPrompt("a poster").build());
         assertEquals(List.of(), repository.findChatEntryById(without.getId()).orElseThrow().getSavedImageIds());
+    }
+
+    @Test
+    void keepsTheActionOfAnEntryWithItsTargetAndSourceImage() throws Exception {
+        Chat chat = chat();
+        EntryAction upscale = new EntryAction(EntryAction.Kind.UPSCALE, "4K", "/images/source.png");
+        ChatEntry upscaled = save(new ChatEntry.Builder().chatId(chat.getId())
+                .userPrompt(EntryAction.Kind.UPSCALE.prompt()).action(upscale).build());
+        ChatEntry cutOut = save(new ChatEntry.Builder().chatId(chat.getId())
+                .userPrompt(EntryAction.Kind.CUT_OUT.prompt())
+                .action(new EntryAction(EntryAction.Kind.CUT_OUT, "2K", "/images/photo.png")).build());
+        ChatEntry generated = save(new ChatEntry.Builder().chatId(chat.getId()).userPrompt("a lighthouse").build());
+
+        assertEquals(upscale, repository.findChatEntryById(upscaled.getId()).orElseThrow().getAction());
+        assertEquals(new EntryAction(EntryAction.Kind.CUT_OUT, "2K", "/images/photo.png"),
+                repository.findChatEntryById(cutOut.getId()).orElseThrow().getAction());
+        assertNull(repository.findChatEntryById(generated.getId()).orElseThrow().getAction());
+        for (ChatEntry loaded : repository.findChatEntriesByChatId(chat.getId()))
+            assertEquals(loaded.getId().equals(generated.getId()) ? null
+                    : loaded.getId().equals(upscaled.getId()) ? upscale : cutOut.getAction(), loaded.getAction(),
+                    "also in the list of the chat");
+
+        upscaled.setStatus(ChatEntry.Status.COMPLETED);
+        repository.saveChatEntry(upscaled);
+        assertEquals(upscale, repository.findChatEntryById(upscaled.getId()).orElseThrow().getAction(),
+                "an update keeps the action");
     }
 
     @Test

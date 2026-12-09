@@ -3,6 +3,7 @@ package art.moodframe.repository;
 import art.moodframe.database.DatabaseManager;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryFrame;
 import art.moodframe.model.EntryMood;
 import art.moodframe.model.GeneratedImage;
@@ -279,8 +280,8 @@ public class ChatRepository {
                     id, chat_id, user_prompt, enhanced_prompt, status, error_message,
                     created_at, completed_at, sort_order, model, size, format, style,
                     prompt_upsampling, steps, guidance, seed, cost, mood_json, mood_id, frame_json, frame_id, source,
-                    saved_image_ids
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    saved_image_ids, action, action_target, action_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -309,6 +310,10 @@ public class ChatRepository {
             stmt.setString(22, entry.getFrame() != null ? entry.getFrame().frameId() : null);
             stmt.setString(23, entry.getSource().name());
             stmt.setString(24, entry.getSavedImageIds().isEmpty() ? null : String.join(",", entry.getSavedImageIds()));
+            EntryAction action = entry.getAction();
+            stmt.setString(25, action != null ? action.kind().name() : null);
+            stmt.setString(26, action != null ? action.target() : null);
+            stmt.setString(27, action != null ? action.sourcePath() : null);
 
             stmt.executeUpdate();
         }
@@ -780,6 +785,7 @@ public class ChatRepository {
                 .frame(EntryFrame.fromJson(rs.getString("frame_json")))
                 .source(ChatEntry.Source.valueOf(rs.getString("source")))
                 .savedImageIds(savedImageIds(rs.getString("saved_image_ids")))
+                .action(action(rs))
                 .promptUpsampling(rs.getBoolean("prompt_upsampling"))
                 .safetyTolerance((int) rs.getDouble("guidance")) // repurposed guidance column
                 .seed(rs.getLong("seed"))
@@ -798,6 +804,13 @@ public class ChatRepository {
     /*  the IDs of the saved images of an entry, stored comma separated; null for none  */
     private static List<String> savedImageIds(String column) {
         return column == null || column.isBlank() ? List.of() : List.of(column.split(","));
+    }
+
+    /*  the action of the full view an entry was made by, null for a generation or an unknown action  */
+    private static EntryAction action(ResultSet rs) throws SQLException {
+        EntryAction.Kind kind = EntryAction.kindOf(rs.getString("action"));
+        return kind != null ? new EntryAction(kind, rs.getString("action_target"), rs.getString("action_source"))
+                : null;
     }
 
     /**

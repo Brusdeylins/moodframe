@@ -3,6 +3,7 @@ package art.moodframe.ui.controller;
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryGroup;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.service.chat.ChatLibrary;
@@ -47,6 +48,22 @@ final class EntryFullView {
 
         /** Shows a status message. */
         void status(String message);
+
+        /** Whether "Cut out" and "Upscale" can order, which needs a key of Google Gemini; a host without: never. */
+        default boolean takesImageActions() {
+            return false;
+        }
+
+        /**
+         * Orders "Cut out" or "Upscale" of an image as a new entry in the chat of its entry.
+         *
+         * @param entry  the entry of the image
+         * @param kind   the action
+         * @param target the resolution of "Upscale", null for "Cut out"
+         * @param path   the file of the image
+         */
+        default void imageAction(ChatEntry entry, EntryAction.Kind kind, String target, String path) {
+        }
     }
 
     private final Host host;
@@ -76,6 +93,9 @@ final class EntryFullView {
             overlay.setOnNextChatRequested(() -> showNeighbor(1));
             overlay.setOnEditThisRequested(host::edit);
             overlay.setOnDownloadRequested(host::download);
+            overlay.setOnCutOutRequested((String path) -> imageAction(EntryAction.Kind.CUT_OUT, null, path));
+            overlay.setOnUpscaleRequested((String path, String target) ->
+                    imageAction(EntryAction.Kind.UPSCALE, target, path));
 
             // Forward overlay status messages (e.g. download feedback) to the footer
             overlay.setOnStatusMessage(host::status);
@@ -109,8 +129,17 @@ final class EntryFullView {
      * @param start    the index of the image to start with
      */
     void showGallery(List<String> paths, List<String> captions, int start) {
-        if (overlay != null)
-            overlay.showGallery(paths, captions, start);
+        if (overlay == null)
+            return;
+        shownEntry = null;
+        overlay.setImageActions(false, false);
+        overlay.showGallery(paths, captions, start);
+    }
+
+    /*  "Cut out" and "Upscale" of an image of the shown entry  */
+    private void imageAction(EntryAction.Kind kind, String target, String path) {
+        if (shownEntry != null)
+            host.imageAction(shownEntry, kind, target, path);
     }
 
     /**
@@ -134,6 +163,10 @@ final class EntryFullView {
 
         // Ensure startIndex is within bounds of valid images
         int safeStartIndex = Math.max(0, Math.min(startIndex, imagePaths.size() - 1));
+
+        /*  "Cut out" and "Upscale" make a new entry in the chat of the entry, not in one in the trash  */
+        Chat chat = host.chat();
+        overlay.setImageActions(chat == null || !chat.isDeleted(), host.takesImageActions());
         overlay.showImages(imagePaths, safeStartIndex);
 
         // Track the current chat entry for navigation

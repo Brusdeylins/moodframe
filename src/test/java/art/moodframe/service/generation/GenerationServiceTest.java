@@ -6,6 +6,7 @@ import art.moodframe.model.ApiProvider;
 import art.moodframe.model.CameraSettings;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryFrame;
 import art.moodframe.model.EntryMood;
 import art.moodframe.model.Frame;
@@ -22,7 +23,9 @@ import art.moodframe.service.library.MoodService;
 import art.moodframe.service.library.PromptBlockService;
 import art.moodframe.service.prompt.PromptComposer;
 import art.moodframe.util.I18nManager;
+import art.moodframe.service.provider.GenerationJobInfo;
 import art.moodframe.service.provider.MockProviders;
+import art.moodframe.service.provider.gemini.GeminiApiService;
 import javafx.application.Platform;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -311,8 +315,8 @@ class GenerationServiceTest {
         assertEquals(requests.get(4).getWidth(), requests.get(4).getHeight());
 
         /*  The family takes the variant closest to the target  */
-        assertEquals("NANO_BANANA2_2K", service.modelFor("Nano Banana 2", "2K"));
-        assertEquals("NANO_BANANA2_4K", service.modelFor("Nano Banana 2", "4K"));
+        assertEquals("NANO_BANANA3_2K", service.modelFor("Nano Banana 2", "2K"), "the successor of Nano Banana 2");
+        assertEquals("NANO_BANANA3_4K", service.modelFor("Nano Banana 2", "4K"));
         assertNull(service.modelFor("Unknown", "2K"));
     }
 
@@ -347,6 +351,57 @@ class GenerationServiceTest {
 
         /*  OpenAI has no known price  */
         assertEquals(0.0, service.preview(order("gpt-image-1", WIDE_2K)).cost(), 1e-9);
+    }
+
+    /*  an order of an action of the full view, with Google Search and image search switched on in the panel, as
+        "Reuse" of an action entry places it  */
+    private GenerationOrder action(EntryAction.Kind kind, String target) {
+        GenerationOrder.Parameters searching = new GenerationOrder.Parameters(null, 2, null, false, null, true, null,
+                null, null, true, null);
+        return new GenerationOrder(chat, kind.prompt(), null, null, false,
+                new GenerationOrder.Target(null, false, "1:1", target), EntryActions.model(target).name(), 1,
+                searching, null, List.of("aW1hZ2U="), ChatEntry.Source.UI, List.of(),
+                new EntryAction(kind, target, "source.png"));
+    }
+
+    @Test
+    void anUpscaleBooksNoSearchAndAsksForNoneThoughThePanelSearches() throws Exception {
+        GenerationOrder upscale = action(EntryAction.Kind.UPSCALE, "4K");
+        double price = GenerationModel.NANO_BANANA3_4K.getPricePerImage();
+        assertEquals(price, service.preview(upscale).cost(), 1e-9, "the estimate");
+        ChatEntry entry = service.submit(upscale).entry();
+        assertEquals(price, entry.getCost(), 1e-9, "the first cost of the entry");
+        assertEquals(upscale.action(), entry.getAction());
+
+        ImageGenerationRequest request = sent().get(0);
+        assertEquals("UPSCALE", request.getTask());
+        assertNotEquals(Boolean.TRUE, request.getEnableGoogleSearch());
+        assertNotEquals(Boolean.TRUE, request.getEnableImageSearch());
+        assertNotEquals(Boolean.TRUE, request.getTransparentBackground());
+        assertEquals(0.0, mock(GeminiApiService.class, CALLS_REAL_METHODS)
+                .extraCosts(request, new GenerationJobInfo()).search(), 1e-9, "the cost booked with the result");
+    }
+
+    @Test
+    void aCutOutAsksForTheTransparentBackgroundAndSearchesAsThePanelSays() throws Exception {
+        GenerationOrder cutOut = action(EntryAction.Kind.CUT_OUT, "2K");
+        double perImage = GenerationModel.NANO_BANANA3_2K.getPricePerImage()
+                + GenerationCost.search(GenerationModel.NANO_BANANA3_2K, true, true);
+        assertEquals(perImage, service.submit(cutOut).entry().getCost(), 1e-9);
+
+        /*  and a generation with the switch of the panel, which is no action  */
+        GenerationOrder.Parameters transparent = new GenerationOrder.Parameters(null, 2, null, false, null, null,
+                null, null, null, null, true);
+        service.submit(new GenerationOrder(chat, "a lamp", null, null, false, WIDE_2K, "NANO_BANANA3_1K", 1,
+                transparent, null, List.of(), ChatEntry.Source.UI));
+
+        List<ImageGenerationRequest> requests = sent();
+        assertEquals(Boolean.TRUE, requests.get(0).getTransparentBackground());
+        assertNull(requests.get(0).getTask());
+        assertEquals(Boolean.TRUE, requests.get(0).getEnableGoogleSearch());
+        assertEquals(Boolean.TRUE, requests.get(0).getEnableImageSearch());
+        assertEquals(Boolean.TRUE, requests.get(1).getTransparentBackground());
+        assertNull(requests.get(1).getTask());
     }
 
     @Test

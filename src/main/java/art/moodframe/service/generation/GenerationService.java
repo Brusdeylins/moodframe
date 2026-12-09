@@ -5,6 +5,7 @@ import art.moodframe.model.ApiProvider;
 import art.moodframe.model.AspectRatios;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryFrame;
 import art.moodframe.model.GenerationCost;
 import art.moodframe.model.GenerationModel;
@@ -228,7 +229,9 @@ public class GenerationService {
      * @return the fixed id of the model, null if no model of the family can be chosen
      */
     public String modelFor(String family, String resolution) {
-        return GenerationModel.idOf(ModelFamilies.variantForTarget(availableItems(config, 0), family, resolution));
+        /*  a family no longer offered (Nano Banana 2) orders the one of its successor  */
+        return GenerationModel.idOf(ModelFamilies.variantForTarget(availableItems(config, 0),
+                ModelFamilies.orderableFamilyOf(family), resolution));
     }
 
     /**
@@ -283,9 +286,12 @@ public class GenerationService {
         return lines.toString();
     }
 
-    /*  the estimated price of an order, as the preview and the first cost of its entry show it  */
+    /*  the estimated price of an order, as the preview and the first cost of its entry show it; "Upscale" sends no
+        search tool, so it books no search  */
     private static GenerationCost.Quote quote(GenerationModel model, GenerationOrder order) {
-        return GenerationCost.quote(model, order.parameters().videoSeconds(), order.parameters().googleSearch(),
+        boolean search = order.action() == null || order.action().kind() != EntryAction.Kind.UPSCALE;
+        return GenerationCost.quote(model, order.parameters().videoSeconds(),
+                search ? order.parameters().googleSearch() : null, search ? order.parameters().imageSearch() : null,
                 order.imageCount());
     }
 
@@ -399,6 +405,7 @@ public class GenerationService {
                 .frame(EntryFrame.of(target.frame(), target.changed(), target.aspectRatio(), target.resolution()))
                 .source(order.source())
                 .savedImageIds(order.savedImageIds())
+                .action(order.action())
                 .safetyTolerance(parameters.safetyTolerance())
                 .seed(parameters.seed() != null ? parameters.seed() : 0)
                 .cost(totalCost)
@@ -478,10 +485,15 @@ public class GenerationService {
         /*  What the model of the provider takes: resolution tier, references, search, thinking, FLUX, video  */
         int fluxSafetyTolerance = parameters.flux2SafetyTolerance() != null ? parameters.flux2SafetyTolerance()
                 : config.getFlux2SafetyTolerance();
+        /*  "Cut out" asks for a transparent background, "Upscale" for the upscale task  */
+        EntryAction action = order.action();
+        Boolean transparent = action != null && action.kind() == EntryAction.Kind.CUT_OUT ? Boolean.TRUE
+                : parameters.transparentBackground();
+        String task = action != null && action.kind() == EntryAction.Kind.UPSCALE ? "UPSCALE" : null;
         providers.get(model.getProvider()).prepare(request, model, new RequestOptions(item,
                 order.target().resolution(), fluxSafetyTolerance, parameters.googleSearch(),
                 parameters.thinkingLevel(), parameters.guidance(), parameters.steps(), parameters.videoSeconds(),
-                referenceImages));
+                referenceImages, parameters.imageSearch(), transparent, task));
         if (logger.isDebugEnabled())
             logger.debug("Request of {}: imageSize={}, search={}, thinking={}, safety={}, images={}, video={}s",
                     apiModelId, request.getImageSize(), request.getEnableGoogleSearch(), request.getThinkingMode(),

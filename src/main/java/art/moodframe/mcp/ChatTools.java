@@ -313,7 +313,7 @@ class ChatTools {
     }
 
     /*  the image scaled down, as JPEG on white  */
-    private static byte[] jpeg(BufferedImage image, int width, int height) throws IOException {
+    static byte[] jpeg(BufferedImage image, int width, int height) throws IOException {
         BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = scaled.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);

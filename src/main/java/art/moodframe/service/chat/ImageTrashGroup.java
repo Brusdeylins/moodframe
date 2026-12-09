@@ -115,9 +115,9 @@ public class ImageTrashGroup implements TrashGroup {
         if (imagePath == null || trashManager == null)
             return null;
 
-        String thumbnail = trashManager.getTrashPath(
-                thumbnailManager != null ? thumbnailManager.getThumbnailPath(imagePath) : null, true);
-        if (thumbnail != null && Files.exists(Path.of(thumbnail)))
+        String thumbnail = thumbnailManager != null
+                ? trashManager.findThumbnailInTrash(thumbnailManager.getThumbnailPaths(imagePath)) : null;
+        if (thumbnail != null)
             return thumbnail;
         String file = trashManager.getTrashPath(imagePath, false);
         return file != null && Files.exists(Path.of(file)) ? file : null;

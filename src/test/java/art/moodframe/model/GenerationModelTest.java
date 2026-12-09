@@ -6,6 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GenerationModelTest {
@@ -72,6 +73,38 @@ class GenerationModelTest {
         assertFalse(GenerationModel.selectable().contains(GenerationModel.GEMINI_FLASH_1K));
         assertEquals(GenerationModel.GEMINI_FLASH_1K, GenerationModel.fromApiModelId("gemini-2.5-flash-image"));
         assertTrue(GenerationModel.selectable().contains(GenerationModel.FLUX2_KLEIN_4B));
+    }
+
+    @Test
+    void nanoBanana3TakesThePlaceOfNanoBanana2LiteAnd1K() {
+        List<GenerationModel> three = List.of(GenerationModel.NANO_BANANA3_1K, GenerationModel.NANO_BANANA3_2K,
+                GenerationModel.NANO_BANANA3_4K, GenerationModel.NANO_BANANA3_8K);
+        assertEquals(List.of("1K", "2K", "4K", "8K"), three.stream().map(GenerationModel::getResolutionLabel).toList());
+        assertEquals(List.of(0.0336, 0.0504, 0.113, 0.3402), three.stream().map(GenerationModel::getPricePerImage)
+                .toList());
+        assertEquals(List.of(1024, 2048, 4096, 8192), three.stream().map(GenerationModel::getMaxResolution).toList());
+        assertTrue(GenerationModel.selectable().containsAll(three));
+
+        /*  no longer offered, still read from old entries, ordered as their successor  */
+        List<GenerationModel> hidden = List.of(GenerationModel.NANO_BANANA2_512, GenerationModel.NANO_BANANA2_1K,
+                GenerationModel.NANO_BANANA2_2K, GenerationModel.NANO_BANANA2_4K, GenerationModel.NANO_BANANA2_LITE,
+                GenerationModel.GEMINI_FLASH_1K);
+        List<GenerationModel> successors = List.of(GenerationModel.NANO_BANANA3_1K, GenerationModel.NANO_BANANA3_1K,
+                GenerationModel.NANO_BANANA3_2K, GenerationModel.NANO_BANANA3_4K, GenerationModel.NANO_BANANA3_1K,
+                GenerationModel.NANO_BANANA3_1K);
+        for (int i = 0; i < hidden.size(); i++) {
+            GenerationModel model = hidden.get(i);
+            assertTrue(model.isDeprecated(), model.name());
+            assertFalse(GenerationModel.selectable().contains(model), model.name());
+            assertEquals(model, GenerationModel.fromEntryModel(model.name()), model.name());
+            assertEquals(model, GenerationModel.fromEntryModel(model.getDisplayName()), model.name());
+            assertEquals(successors.get(i), model.successor(), model.name());
+        }
+        assertEquals(GenerationModel.NANO_BANANA2_LITE, GenerationModel.fromApiModelId("gemini-3.1-flash-lite-image"));
+        assertEquals("Nano Banana 2", GenerationModel.fromApiModelId("gemini-3.1-flash-image").getFamilyName());
+        assertEquals("Nano Banana 3", GenerationModel.fromApiModelId("gemini-nano-banana-3").getFamilyName());
+        for (GenerationModel model : GenerationModel.selectable())
+            assertNull(model.successor(), model.name());
     }
 
     @Test

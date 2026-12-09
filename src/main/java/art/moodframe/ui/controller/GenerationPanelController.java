@@ -3,6 +3,7 @@ package art.moodframe.ui.controller;
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.model.ApiProvider;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.GenerationCost;
 import art.moodframe.model.GenerationModel;
 import art.moodframe.service.chat.ImageAttachmentService;
@@ -238,8 +239,8 @@ public class GenerationPanelController {
 
         // BFL prompt upsampling is off by default, the thinking level of Gemini minimal (the API default)
         bflPromptUpsamplingCheckBox.setSelected(false);
-        geminiThinkingLevelChoiceBox.getItems().addAll("Minimal", "High");
-        geminiThinkingLevelChoiceBox.setValue("Minimal");
+        geminiThinkingLevelChoiceBox.getItems().addAll("Minimal", "Medium", "High");
+        geminiThinkingLevelChoiceBox.setValue("Medium");
     }
 
     /**
@@ -529,6 +530,7 @@ public class GenerationPanelController {
         seedLabel.setText(I18nManager.getText("params.seed"));
         clearSeedTooltip.setText(I18nManager.getText("params.seed.clear.tooltip"));
         attachments.updateTexts();
+        parameters.updateTexts();
         updateModelNames();
         parameters.updateSafetyToleranceLabel((int) safetyToleranceSlider.getValue());
         updateCostDisplay();
@@ -570,20 +572,48 @@ public class GenerationPanelController {
     }
 
     /**
-     * Chooses the model of a chat entry, as long as it is offered, and attaches its saved images again.
+     * Chooses the model of a chat entry, as long as it is offered, and attaches its saved images again; an entry of
+     * "Cut out" or "Upscale" attaches its source image, so the next order carries out its action again.
      *
      * @param entry the chat entry
-     * @return how many saved images of the entry are no longer in use
+     * @return how many saved images of the entry (and its source image) are no longer in use
      */
     public int reuse(ChatEntry entry) {
         reuseModel(entry);
-        return attachments.reattach(entry.getSavedImageIds());
+        int missing = attachments.reattach(entry.getSavedImageIds());
+        reusedAction = entry.getAction();
+        File source = reusedAction != null && reusedAction.sourcePath() != null
+                ? new File(reusedAction.sourcePath()) : null;
+        if (reusedAction != null && (source == null || !source.exists() || !attachments.attach(source))) {
+            reusedAction = null;
+            missing++;
+        }
+        return missing;
+    }
+
+    /**
+     * Gets the action "Reuse" took over, which the order carries out again as long as the prompt is its fixed prompt,
+     * one image is attached and Nano Banana 3 is chosen: on the attached image, at the chosen resolution.
+     *
+     * @param prompt the prompt of the order
+     * @return the action, null for a generation
+     */
+    public EntryAction actionToSend(String prompt) {
+        GenerationModel model = selectedModel();
+        File image = attachments.first();
+        if (reusedAction == null || !reusedAction.kind().prompt().equals(prompt) || attachments.count() != 1
+                || image == null || model == null || !model.supportsUpscale())
+            return null;
+        return new EntryAction(reusedAction.kind(), model.getResolutionLabel(), image.getPath());
     }
 
     /** Releases the attachment panel, which watches the clipboard. */
     public void dispose() {
         attachments.dispose();
     }
+
+    /*  the action of an entry "Reuse" took over, see actionToSend; null for none  */
+    private EntryAction reusedAction;
 
     /** Restores the remembered model and the remembered fields of the models. */
     private void loadSelections() {
@@ -599,6 +629,9 @@ public class GenerationPanelController {
                 // Try to interpret as old API model ID format for backward compatibility
                 savedModel = GenerationModel.fromApiModelId(savedModelDisplay);
             }
+
+            /*  A model no longer offered gives way to its successor, e.g. Nano Banana 2 2K to Nano Banana 3 2K  */
+            savedModel = GenerationModel.orderable(savedModel);
 
             if (GenerationModel.openAiModelId(savedModelDisplay) != null
                     && modelComboBox.getItems().contains(savedModelDisplay)) {
@@ -617,10 +650,12 @@ public class GenerationPanelController {
             imageCountSlider.setValue(config.generation().getDefaultImageCount());
             bflPromptUpsamplingCheckBox.setSelected(config.generation().getDefaultBflPromptUpsampling());
 
-            // Only "minimal" and "high" exist; a saved "low" from earlier versions becomes "minimal"
-            geminiThinkingLevelChoiceBox.setValue(
-                    "high".equalsIgnoreCase(config.generation().getDefaultGeminiThinkingLevel()) ? "High" : "Minimal");
+            /*  "minimal", "medium" and "high" of Nano Banana 3; a saved "low" from earlier versions becomes "minimal"  */
+            String thinkingLevel = config.generation().getDefaultGeminiThinkingLevel();
+            geminiThinkingLevelChoiceBox.setValue("high".equalsIgnoreCase(thinkingLevel) ? "High"
+                    : "medium".equalsIgnoreCase(thinkingLevel) ? "Medium" : "Minimal");
             parameters.setGoogleSearch(config.generation().getDefaultGoogleSearchEnabled());
+            parameters.setImageSearch(config.generation().getDefaultImageSearchEnabled());
         } catch (Exception e) {
             logger.error("Failed to load the choices of the generation from the configuration", e);
             currentSelectedModel = GenerationModel.getDefault();
@@ -697,7 +732,7 @@ public class GenerationPanelController {
             GenerationModel model = GenerationModel.fromLocalizedDisplayName(modelComboBox.getValue());
             Boolean googleSearch = parameters.googleSearch();
             GenerationCost.Quote quote = GenerationCost.quote(model, selectedVideoSeconds(), googleSearch,
-                    (int) imageCountSlider.getValue());
+                    parameters.imageSearch(), (int) imageCountSlider.getValue());
             costText.set(!quote.known() ? I18nManager.getText("cost.unknown")
                     : (model != null && model.isOmniModel() ? "~$" : "$") + I18nManager.formatCost(quote.total()));
         } catch (Exception e) {
@@ -1034,7 +1069,8 @@ public class GenerationPanelController {
                 bflPromptUpsamplingCheckBox != null && bflPromptUpsamplingCheckBox.isSelected(), thinkingLevel,
                 parameters.googleSearch(),
                 flux2GuidanceSlider != null ? flux2GuidanceSlider.getValue() : null,
-                flux2StepsSlider != null ? (int) flux2StepsSlider.getValue() : null, selectedVideoSeconds());
+                flux2StepsSlider != null ? (int) flux2StepsSlider.getValue() : null, selectedVideoSeconds(),
+                parameters.imageSearch(), parameters.transparentBackground());
     }
 
     /**
@@ -1078,9 +1114,10 @@ public class GenerationPanelController {
         };
     }
 
-    /** Chooses the model of a chat entry, as long as it is offered. */
+    /** Chooses the model of a chat entry, the successor of one no longer offered, as long as it is offered. */
     private void reuseModel(ChatEntry entry) {
-        String name = ModelLabels.entryName(entry.getModel());
+        GenerationModel successor = GenerationModel.orderable(GenerationModel.fromEntryModel(entry.getModel()));
+        String name = successor != null ? ModelLabels.displayName(successor) : ModelLabels.entryName(entry.getModel());
         if (name != null && modelComboBox.getItems().contains(name))
             modelComboBox.setValue(name);
     }

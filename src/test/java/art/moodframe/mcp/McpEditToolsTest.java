@@ -488,6 +488,18 @@ class McpEditToolsTest {
     }
 
     @Test
+    void aModelNoLongerOfferedGivesWayToItsSuccessor() throws Exception {
+
+        /*  Only BFL has a key here, so the refusal names the successor that was looked for  */
+        assertTrue(error("preview_generation", "{\"prompt\":\"a harbor\",\"model\":\"NANO_BANANA2_2K\"}")
+                .contains("'NANO_BANANA3_2K'"));
+        assertTrue(error("preview_generation", "{\"prompt\":\"a harbor\",\"model\":\"NANO_BANANA2_LITE\"}")
+                .contains("'NANO_BANANA3_1K'"));
+        assertTrue(error("preview_generation", "{\"prompt\":\"a harbor\",\"model\":\"NANO_BANANA3_4K\"}")
+                .contains("'NANO_BANANA3_4K'"));
+    }
+
+    @Test
     void generatesIntoTheChatAndDeletesToTheTrash() throws Exception {
         String chatId = call("create_chat", "{\"name\":\"Generated\"}").path("id").asText();
         JsonNode result = call("generate", "{\"chatId\":\"" + chatId + "\",\"prompt\":\"a lighthouse\","

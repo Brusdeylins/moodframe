@@ -56,6 +56,11 @@ public class ImageGenerationRequest {
     private Boolean enableGoogleSearch; // Google Search grounding (adds ~$0.03 per request)
     private String thinkingMode; // "off", "low", "high" - unified for both Gemini 2.5 and 3
 
+    // Nano Banana 3: image search grounding, transparent background and the upscale task
+    private Boolean enableImageSearch;
+    private Boolean transparentBackground;
+    private String task; // "UPSCALE", null for a generation
+
     // FLUX.2 specific parameters
     private Double guidance; // FLUX.2 [flex] only: 1.5-10.0, controls prompt adherence
 
@@ -414,6 +419,67 @@ public class ImageGenerationRequest {
      */
     public void setThinkingMode(String thinkingMode) {
         this.thinkingMode = thinkingMode;
+    }
+
+    /**
+     * Gets whether Nano Banana 3 also grounds the image in a Google image search.
+     *
+     * @return true if the image search is switched on, null if not set
+     * @since 2.1.9
+     */
+    public Boolean getEnableImageSearch() {
+        return enableImageSearch;
+    }
+
+    /**
+     * Sets whether Nano Banana 3 also grounds the image in a Google image search; it needs the Google Search.
+     *
+     * @param enableImageSearch true to switch the image search on
+     * @since 2.1.9
+     */
+    public void setEnableImageSearch(Boolean enableImageSearch) {
+        this.enableImageSearch = enableImageSearch;
+    }
+
+    /**
+     * Gets whether Nano Banana 3 makes the image with a transparent background.
+     *
+     * @return true for a PNG with alpha channel, null if not set
+     * @since 2.1.9
+     */
+    public Boolean getTransparentBackground() {
+        return transparentBackground;
+    }
+
+    /**
+     * Sets whether Nano Banana 3 makes the image with a transparent background (PNG with alpha channel).
+     *
+     * @param transparentBackground true for a transparent background
+     * @since 2.1.9
+     */
+    public void setTransparentBackground(Boolean transparentBackground) {
+        this.transparentBackground = transparentBackground;
+    }
+
+    /**
+     * Gets the task of Nano Banana 3 besides a generation.
+     *
+     * @return {@code UPSCALE}, null for a generation
+     * @since 2.1.9
+     */
+    public String getTask() {
+        return task;
+    }
+
+    /**
+     * Sets the task of Nano Banana 3 besides a generation: {@code UPSCALE} enlarges the reference image to the image
+     * size of the request.
+     *
+     * @param task the task, null for a generation
+     * @since 2.1.9
+     */
+    public void setTask(String task) {
+        this.task = task;
     }
 
     /**

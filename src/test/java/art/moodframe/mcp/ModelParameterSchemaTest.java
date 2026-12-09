@@ -72,9 +72,19 @@ class ModelParameterSchemaTest {
         assertEquals("{\"videoSeconds\":{\"type\":\"integer\",\"default\":8,\"enum\":[3,4,5,6,7,8,9,10]}}",
                 LibraryTools.parameters(config(), GenerationModel.OMNI_720P).toString());
         assertEquals("{\"thinkingLevel\":{\"type\":\"string\",\"description\":\"Thinking before the image\","
-                + "\"enum\":[\"minimal\",\"high\"]},\"googleSearch\":{\"type\":\"boolean\",\"description\":"
+                + "\"default\":\"medium\",\"enum\":[\"minimal\",\"medium\",\"high\"]},\"googleSearch\":"
+                + "{\"type\":\"boolean\",\"description\":"
                 + "\"Grounds the image in a Google Search\"}}",
                 LibraryTools.parameters(config(), GenerationModel.NANO_BANANA2_1K).toString());
+    }
+
+    @Test
+    void nanoBanana3TakesTheImageSearchAndTheTransparentBackground() throws Exception {
+        String schema = LibraryTools.parameters(config(), GenerationModel.NANO_BANANA3_2K).toString();
+        assertTrue(schema.contains("\"imageSearch\":{\"type\":\"boolean\""), schema);
+        assertTrue(schema.contains("\"transparentBackground\":{\"type\":\"boolean\""), schema);
+        assertFalse(LibraryTools.parameters(config(), GenerationModel.GEMINI_PRO_2K).toString()
+                .contains("transparentBackground"));
     }
 
     @Test

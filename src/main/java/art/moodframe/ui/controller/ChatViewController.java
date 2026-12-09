@@ -3,6 +3,7 @@ package art.moodframe.ui.controller;
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryGroup;
 import art.moodframe.model.FrameGroup;
 import art.moodframe.model.GeneratedImage;
@@ -90,6 +91,22 @@ public class ChatViewController {
          * @param imagePath the file of the image
          */
         void edit(String imagePath);
+
+        /** Whether "Cut out" and "Upscale" of the full view can order, which needs a key of Google Gemini. */
+        default boolean takesImageActions() {
+            return false;
+        }
+
+        /**
+         * Orders "Cut out" or "Upscale" of an image of the full view as a new entry in a chat.
+         *
+         * @param chat      the chat of the image
+         * @param kind      the action
+         * @param target    the resolution of "Upscale", null for "Cut out"
+         * @param imagePath the file of the image
+         */
+        default void imageAction(Chat chat, EntryAction.Kind kind, String target, String imagePath) {
+        }
 
         /**
          * Takes over the seed of an image.
@@ -302,6 +319,18 @@ public class ChatViewController {
             @Override
             public void status(String message) {
                 status.status(message);
+            }
+
+            @Override
+            public boolean takesImageActions() {
+                return actions.takesImageActions();
+            }
+
+            @Override
+            public void imageAction(ChatEntry entry, EntryAction.Kind kind, String target, String path) {
+                Chat chatOfEntry = chatLibrary.find(entry.getChatId());
+                if (chatOfEntry != null)
+                    actions.imageAction(chatOfEntry, kind, target, path);
             }
         };
     }

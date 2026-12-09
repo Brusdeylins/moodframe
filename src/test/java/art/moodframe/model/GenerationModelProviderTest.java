@@ -34,7 +34,8 @@ class GenerationModelProviderTest {
     void theModelIdsStayAsTheyAreStored() {
         assertEquals(Set.of("flux.3-image", "flux.3-image-klein", "flux.2-pro", "flux.2-max", "flux.2-flex",
                 "flux.2-klein-4b", "flux.2-klein-9b", "gemini-2.5-flash-image", "gemini-3-pro-image",
-                "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-omni-1.1-flash", "openai-image"),
+                "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-nano-banana-3", "gemini-omni-1.1-flash",
+                "openai-image"),
                 Arrays.stream(GenerationModel.values()).map(GenerationModel::getApiModelId)
                         .collect(Collectors.toSet()));
     }
@@ -68,7 +69,8 @@ class GenerationModelProviderTest {
             return new int[] {0, name.contains("4K") ? 3840 : name.contains("1080P") ? 1920
                     : name.contains("360P") ? 640 : 1280};
         if (id.startsWith("gemini"))
-            return name.contains("4K") ? new int[] {16, 4096} : name.contains("2K") ? new int[] {4, 2048}
+            return name.contains("8K") ? new int[] {64, 8192} : name.contains("4K") ? new int[] {16, 4096}
+                    : name.contains("2K") ? new int[] {4, 2048}
                     : name.contains("512") ? new int[] {1, 512} : new int[] {1, 1024};
         if (id.startsWith("openai-"))
             return new int[] {4, 1792};

@@ -103,7 +103,8 @@ final class EntryTilePictures {
         String thumbnailPath = thumbnailManager != null ? thumbnailManager.getThumbnailPath(originalPath) : null;
         if (thumbnailPath == null || !isChatDeleted && imagePath.equals(originalPath))
             return thumbnailPath != null ? thumbnailPath : originalPath;
-        String trashed = history != null ? history.actualThumbnailPath(thumbnailPath) : null;
+        String trashed = history != null
+                ? history.actualThumbnailPath(thumbnailManager.getThumbnailPaths(originalPath)) : null;
         return trashed != null ? trashed : imagePath;
     }
 

@@ -12,6 +12,9 @@ public final class GenerationCost {
     /** The price of Google Search grounding of one Gemini image in USD. */
     public static final double SEARCH_PER_IMAGE = 0.03;
 
+    /** The paid rate of grounding one Nano Banana 3 request in USD ($14 per 1,000), for Google and image search each. */
+    public static final double SEARCH_PER_REQUEST = 0.014;
+
     /** The price of thinking (reasoning) tokens in USD per million tokens. */
     public static final double REASONING_PER_MILLION_TOKENS = 12.0;
 
@@ -40,9 +43,26 @@ public final class GenerationCost {
      * @return the estimate
      */
     public static Quote quote(GenerationModel model, Integer videoSeconds, Boolean googleSearch, int imageCount) {
+        return quote(model, videoSeconds, googleSearch, null, imageCount);
+    }
+
+    /**
+     * Estimates the price of an order like {@link #quote(GenerationModel, Integer, Boolean, int)}, with the image
+     * search of Nano Banana 3.
+     *
+     * @param model        the model, null for the default model
+     * @param videoSeconds the chosen video length, used for video models (may be null)
+     * @param googleSearch whether Google Search grounding is switched on (may be null)
+     * @param imageSearch  whether the image search grounding is switched on as well (may be null)
+     * @param imageCount   the number of images
+     * @return the estimate
+     * @since 2.1.9
+     */
+    public static Quote quote(GenerationModel model, Integer videoSeconds, Boolean googleSearch, Boolean imageSearch,
+            int imageCount) {
         if (!isKnown(model))
             return new Quote(0.0, 0.0, false);
-        double perImage = estimate(model, videoSeconds) + search(model, googleSearch);
+        double perImage = estimate(model, videoSeconds) + search(model, googleSearch, imageSearch);
         return new Quote(perImage, perImage * imageCount, true);
     }
 
@@ -64,8 +84,26 @@ public final class GenerationCost {
      * @return the price in USD, 0 without grounding
      */
     public static double search(GenerationModel model, Boolean googleSearch) {
-        return model != null && model.supportsGoogleSearch() && Boolean.TRUE.equals(googleSearch)
-                ? SEARCH_PER_IMAGE : 0.0;
+        return search(model, googleSearch, null);
+    }
+
+    /**
+     * Gets the price of the grounding of one image: Nano Banana 3 books the paid rate per request for the Google
+     * Search and the same again for the image search, which needs the Google Search; the other Gemini image models
+     * {@link #SEARCH_PER_IMAGE}.
+     *
+     * @param model        the model (may be null)
+     * @param googleSearch whether Google Search grounding is switched on (may be null)
+     * @param imageSearch  whether the image search grounding is switched on as well (may be null)
+     * @return the price in USD, 0 without grounding
+     * @since 2.1.9
+     */
+    public static double search(GenerationModel model, Boolean googleSearch, Boolean imageSearch) {
+        if (model == null || !model.supportsGoogleSearch() || !Boolean.TRUE.equals(googleSearch))
+            return 0.0;
+        if (!model.supportsImageSearch())
+            return SEARCH_PER_IMAGE;
+        return SEARCH_PER_REQUEST + (Boolean.TRUE.equals(imageSearch) ? SEARCH_PER_REQUEST : 0.0);
     }
 
     /**

@@ -161,7 +161,7 @@ import static org.mockito.Mockito.mock;
 class MainWindowFlowsTest {
 
     /*  the Gemini model the generations go to, and a model of BFL for the seeds  */
-    private static final String GEMINI_FAMILY = "Nano Banana 2";
+    private static final String GEMINI_FAMILY = "Nano Banana 3";
     private static final GenerationModel FLUX = GenerationModel.FLUX2_PRO;
 
     private static final String TRASH_ICON = "mdi2t-trash-can-outline";

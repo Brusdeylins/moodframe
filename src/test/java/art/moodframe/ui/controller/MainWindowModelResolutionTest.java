@@ -225,10 +225,10 @@ class MainWindowModelResolutionTest {
         assertEquals(NANO_BANANA_PRO_4K, model().getValue());
         assertFalse(hint().isVisible(), hint().getText());
 
-        String lite = GenerationModel.NANO_BANANA2_LITE.getFamilyName();
-        onFxThread(() -> family().setValue(lite));
+        /*  Nano Banana Pro ends at 4K: the 8K of Nano Banana 3 takes its closest variant  */
+        onFxThread(() -> resolution().setValue("8K"));
         assertTrue(hint().isVisible(), "a family that cannot make the target says so");
-        assertEquals(lite + " → 1K", hint().getText());
+        assertEquals("Nano Banana Pro → 4K", hint().getText());
     }
 
     @Test
@@ -249,5 +249,31 @@ class MainWindowModelResolutionTest {
         assertEquals("2K", resolution().getValue());
         assertEquals(NANO_BANANA_PRO_2K, model().getValue());
         assertFalse(hint().isVisible(), hint().getText());
+    }
+
+    @Test
+    void aReusedEntryOfNanoBanana2OrLiteTakesItsSuccessor() throws Exception {
+        reuse(new ChatEntry.Builder().chatId("chat").userPrompt("a lighthouse")
+                .model(GenerationModel.NANO_BANANA2_2K.name()).frame(new EntryFrame(null, null, "16:9", "2K")).build());
+        assertEquals(ModelLabels.displayName(GenerationModel.NANO_BANANA3_2K), model().getValue());
+
+        reuse(new ChatEntry.Builder().chatId("chat").userPrompt("a lighthouse")
+                .model(GenerationModel.NANO_BANANA2_LITE.getDisplayName()).size("1:1").build());
+        assertEquals(ModelLabels.displayName(GenerationModel.NANO_BANANA3_1K), model().getValue());
+    }
+
+    @Test
+    void aDefaultModelOfNanoBanana2InTheSettingsOpensAsItsSuccessor() throws Exception {
+        onFxThread(controller::dispose);
+        ServiceFactory.getInstance().getService(ApplicationConfig.class).generation()
+                .setDefaultModel(GenerationModel.NANO_BANANA2_2K.getDisplayName());
+        onFxThread(() -> {
+            FXMLLoader loader = new FXMLLoader(MainWindowModelResolutionTest.class.getResource(
+                    "/fxml/MainWindow.fxml"));
+            loader.load();
+            controller = loader.getController();
+        });
+        assertEquals("Nano Banana 3", family().getValue());
+        assertEquals(ModelLabels.displayName(GenerationModel.NANO_BANANA3_2K), model().getValue());
     }
 }

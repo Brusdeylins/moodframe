@@ -42,6 +42,20 @@ public final class ModelFamilies {
     }
 
     /**
+     * Gets the family to order of a dropdown item or family name: that of the successor of a model no longer offered
+     * (see {@link GenerationModel#successor()}), e.g. {@code Nano Banana 3} for {@code Nano Banana 2}, else its family.
+     *
+     * @param item the dropdown item or family name (may be null)
+     * @return the family name
+     * @since 2.1.9
+     */
+    public static String orderableFamilyOf(String item) {
+        GenerationModel model = GenerationModel.openAiModelId(item) != null ? null
+                : GenerationModel.fromLocalizedDisplayName(item);
+        return model != null ? GenerationModel.orderable(model).getFamilyName() : familyOf(item);
+    }
+
+    /**
      * Gets the resolutions of a model of an OpenAI-compatible gateway, whose size is free text.
      *
      * @param item the dropdown item

@@ -121,6 +121,32 @@ final class ProviderParameters {
             geminiAdvancedFeaturesSection.setSearchGroundingEnabled(enabled);
     }
 
+    /** @return whether Nano Banana 3 also grounds the image in a Google image search, null before the set-up */
+    Boolean imageSearch() {
+        return geminiAdvancedFeaturesSection != null ? geminiAdvancedFeaturesSection.isImageSearchEnabled() : null;
+    }
+
+    /**
+     * Sets the image search of Nano Banana 3, e.g. as remembered.
+     *
+     * @param enabled whether Nano Banana 3 also grounds the image in a Google image search
+     */
+    void setImageSearch(boolean enabled) {
+        if (geminiAdvancedFeaturesSection != null)
+            geminiAdvancedFeaturesSection.setImageSearchEnabled(enabled);
+    }
+
+    /** @return whether Nano Banana 3 makes the image with a transparent background, null before the set-up */
+    Boolean transparentBackground() {
+        return geminiAdvancedFeaturesSection != null ? geminiAdvancedFeaturesSection.isTransparentBackground() : null;
+    }
+
+    /** Shows the switches of Gemini in the current language. */
+    void updateTexts() {
+        if (geminiAdvancedFeaturesSection != null)
+            geminiAdvancedFeaturesSection.updateTexts();
+    }
+
     /**
      * Shows the fields of the provider of a model: those of BFL with the FLUX.2 sliders the model takes, the thinking
      * level and the Google Search of Gemini.
@@ -139,7 +165,7 @@ final class ProviderParameters {
             bflParametersContainer.setManaged(isBFL);
         }
 
-        // Gemini Thinking Level container: only Nano Banana 2 and Lite can be controlled (minimal or high),
+        // Gemini Thinking Level container: only Nano Banana 3 can be controlled (minimal, medium or high),
         // Nano Banana Pro always thinks and cannot be controlled
         if (geminiThinkingLevelContainer != null) {
             boolean showThinking = isGemini && generationModel != null && generationModel.supportsThinkingLevel();
@@ -162,10 +188,12 @@ final class ProviderParameters {
 
         // Gemini Advanced Features (Phase 2) - only visible for Gemini models
         if (geminiAdvancedFeaturesContainer != null && geminiAdvancedFeaturesSection != null) {
-            // The only advanced feature is Google Search grounding, which Nano Banana 2 Lite does not support
+            // Google Search grounding, which Nano Banana 2 Lite does not support; image search and transparent
+            // background of Nano Banana 3
             boolean showAdvanced = isGemini && (generationModel == null || generationModel.supportsGroundingSearch());
             geminiAdvancedFeaturesContainer.setVisible(showAdvanced);
             geminiAdvancedFeaturesContainer.setManaged(showAdvanced);
+            geminiAdvancedFeaturesSection.showModel(generationModel);
         }
 
         // FLUX.2 Specific Parameters
@@ -212,6 +240,15 @@ final class ProviderParameters {
                             if (newVal != null) {
                                 config.generation().setDefaultGoogleSearchEnabled(newVal);
                             }
+                            costChanged.run();
+                        });
+
+                /*  The image search of Nano Banana 3 is remembered like the Google Search  */
+                geminiAdvancedFeaturesSection.getImageSearchCheckBox().selectedProperty()
+                        .addListener((obs, oldVal, newVal) -> {
+                            if (newVal != null)
+                                config.generation().setDefaultImageSearchEnabled(newVal);
+                            costChanged.run();
                         });
 
                 // NOTE: Thinking Mode persistence is now handled by reasoningQualityChoiceBox listener above
