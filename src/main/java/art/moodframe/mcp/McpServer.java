@@ -188,8 +188,9 @@ public class McpServer {
                         .put("version", VersionManager.getVersion());
                 result.put("instructions", "Reads and changes the library of MoodFrame (chats with their entries "
                         + "and images, moods, building blocks, frames, favorites, the trash) and generates images in "
-                        + "a chat. Standard entries can only be read, deleting moves to the trash. generate costs "
-                        + "money at the provider: preview_generation tells the cost first.");
+                        + "a chat. Standard entries can only be read, deleting moves to the trash. generate, cut_out "
+                        + "and upscale cost money at the provider: preview_generation resp. preview_image_action tells "
+                        + "the cost first.");
                 return success(id, result);
             }
             case "ping" -> {

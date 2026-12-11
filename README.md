@@ -119,9 +119,12 @@ The tools:
 - **Generate:** `preview_generation` shows prompt, format and estimated cost without any request, `generate` creates
   images or a video in a chat like the send button; `savedImages` attaches saved images by their names, and MoodFrame
   adds the prompt instruction of each to the prompt by itself.
+- **Cut out and upscale:** `cut_out` and `upscale` do what "Cut out" and "Upscale" of the full view do, as a new entry
+  in the chat of the image; `preview_image_action` shows their resolution and estimated cost without any request.
+  `get_entry` tells the parameters an order sent and the action an entry was made by.
 
-> **Costs:** `generate` costs money at the provider, just like the send button; `preview_generation` tells the estimate
-> first.
+> **Costs:** `generate`, `cut_out` and `upscale` cost money at the provider, just like the send button and the full
+> view; `preview_generation` and `preview_image_action` tell the estimate first.
 
 ## Install
 

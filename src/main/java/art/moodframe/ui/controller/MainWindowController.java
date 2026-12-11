@@ -4,7 +4,6 @@ import art.moodframe.config.ApplicationConfig;
 import art.moodframe.config.ServiceFactory;
 import art.moodframe.model.ApiProvider;
 import art.moodframe.model.Chat;
-import art.moodframe.model.AttachedImage;
 import art.moodframe.model.ChatEntry;
 import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryGroup;
@@ -56,7 +55,6 @@ import art.moodframe.ui.support.FxI18n;
 import art.moodframe.ui.support.FxLibraryEvents;
 import art.moodframe.util.I18nChangeListener;
 import art.moodframe.util.I18nManager;
-import art.moodframe.util.ImageSize;
 import art.moodframe.util.VersionManager;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
@@ -740,8 +738,8 @@ public class MainWindowController implements I18nChangeListener {
     /**
      * Orders "Cut out" or "Upscale" of an image of the full view: Nano Banana 3 with the image as reference image, a
      * new entry in the chat of the image, with a transparent background for "Cut out" and for "Upscale" of a really
-     * transparent image (see {@link GenerationService#submit}). The image is read and encoded off the JavaFX thread,
-     * the order placed on it.
+     * transparent image (see {@link GenerationService#submit}). The image is read and encoded off the JavaFX thread
+     * as for the MCP tools ({@link EntryActions#prepare}), the order placed on it.
      *
      * @param chat      the chat of the image
      * @param kind      the action
@@ -751,22 +749,11 @@ public class MainWindowController implements I18nChangeListener {
     void orderImageAction(Chat chat, EntryAction.Kind kind, String target, String imagePath) {
         File source = new File(imagePath);
         CompletableFuture.supplyAsync(() -> {
-            ImageSize size = ImageSize.read(source.toPath());
-            if (size == null)
-                throw new IllegalStateException("The image cannot be read: " + imagePath);
-            ImageAttachmentService attachments = new ImageAttachmentService();
-            AttachedImage attachment = null;
             try {
-                attachment = attachments.attachImage(source, ApiProvider.GOOGLE_GEMINI.getMaxFileSize());
-                return EntryActions.order(chat, kind, target != null ? target : EntryActions.cutOutTarget(size),
-                        source, size, attachment.getBase64Data());
+                return EntryActions.prepare(chat, kind, target, source, ChatEntry.Source.UI);
             }
             catch (IOException e) {
                 throw new UncheckedIOException(e);
-            }
-            finally {
-                if (attachment != null)
-                    attachments.discard(attachment);
             }
         }, worker).whenComplete((GenerationOrder order, Throwable failure) -> Platform.runLater(() -> {
             if (failure != null) {

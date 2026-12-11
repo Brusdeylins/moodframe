@@ -527,7 +527,7 @@ public class MoodframeApplication extends Application {
             TrashCenter trash = services.getService(TrashCenter.class);
             return new McpService(config, McpTools.all(config, chats, moods, blocks, colors, frames, favorites,
                     savedImages, trash, events, services.getService(GenerationService.class),
-                    services.getService(MoodAnalysisService.class)));
+                    services.getService(MoodAnalysisService.class), services.getService(ThumbnailManager.class)));
         });
     }
 

@@ -7,6 +7,7 @@ import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryGroup;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.service.chat.ChatLibrary;
+import art.moodframe.service.generation.EntryActions;
 import art.moodframe.ui.entry.ImagePreviewOverlay;
 import art.moodframe.ui.support.DiskWorker;
 import javafx.scene.layout.StackPane;
@@ -171,9 +172,10 @@ final class EntryFullView {
         overlay.setImageActions(chat == null || !chat.isDeleted(), host.takesImageActions());
     }
 
-    /*  An image of a cut-out entry is cut out already, else one that is really transparent (read once per file)  */
+    /*  An image of a cut-out entry is cut out already, else one that is really transparent (read once per file), as
+        EntryActions#alreadyCutOut decides it  */
     private CompletableFuture<Boolean> alreadyCutOut(ChatEntry entry, String path) {
-        if (entry != null && entry.getAction() != null && entry.getAction().kind() == EntryAction.Kind.CUT_OUT)
+        if (EntryActions.alreadyCutOut(entry, path, null))
             return CompletableFuture.completedFuture(true);
         Boolean known = transparency.get(path);
         if (known != null)

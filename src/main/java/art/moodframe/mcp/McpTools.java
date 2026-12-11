@@ -3,6 +3,7 @@ package art.moodframe.mcp;
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.service.brainstorm.MoodAnalysisService;
 import art.moodframe.service.chat.ChatLibrary;
+import art.moodframe.service.chat.ThumbnailManager;
 import art.moodframe.service.generation.GenerationService;
 import art.moodframe.service.library.ColorStyleService;
 import art.moodframe.service.library.FavoriteService;
@@ -133,7 +134,8 @@ public class McpTools {
     }
 
     /**
-     * Creates all tools: those that read, those that change the chats and the library, and those that generate.
+     * Creates all tools: those that read, those that change the chats and the library, and those that generate, the
+     * actions "Cut out" and "Upscale" of the full view included.
      *
      * @param config      the configuration (enabled providers, keys, defaults of the parameters)
      * @param chats       the chats of the main window
@@ -147,17 +149,19 @@ public class McpTools {
      * @param events      where a download is reported for the status bar
      * @param generation  carries out and cancels the generation orders
      * @param analysis    finds the building blocks of an image
+     * @param thumbnails  tells whether an image is really transparent, which "Cut out" refuses
      * @return the tools
      */
     public static McpTools all(ApplicationConfig config, ChatLibrary chats, MoodService moods,
             PromptBlockService blocks, ColorStyleService colors, FrameService frames, FavoriteService favorites,
             SavedImageService savedImages, TrashCenter trash, LibraryEvents events, GenerationService generation,
-            MoodAnalysisService analysis) {
+            MoodAnalysisService analysis, ThumbnailManager thumbnails) {
         McpTools tools = reading(config, chats, moods, blocks, colors, frames, favorites, savedImages, trash, events,
                 generation.providers());
         new ChatEditTools(chats, generation).addTo(tools);
         new LibraryEditTools(chats, moods, blocks, colors, frames, favorites, trash, analysis).addTo(tools);
         new GenerateTools(config, chats, moods, blocks, colors, frames, savedImages, generation).addTo(tools);
+        new ImageActionTools(config, chats, thumbnails, generation).addTo(tools);
         return tools;
     }
 

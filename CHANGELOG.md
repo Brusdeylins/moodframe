@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## 2.1.10 (unreleased)
 
+### FEATURE
+- MCP: `cut_out` and `upscale` order "Cut out" and "Upscale" of the full view (Nano Banana 3, a new entry in the chat
+  of the image), `preview_image_action` tells their resolution and cost without any request; `get_capabilities` lists
+  them with their cost per resolution under `imageActions`
+- MCP: `get_entry` tells the `params` an order sent (Google Search, image search, transparent background, thinking
+  level; empty for an entry from before) and the `action` with its source image, `get_chat` the action of each entry
+
 ### BUGFIX
 - MCP: `generate` and `preview_generation` refuse `imageSearch` without `googleSearch` instead of silently running no
   search at all

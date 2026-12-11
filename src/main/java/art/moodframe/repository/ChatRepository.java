@@ -280,8 +280,9 @@ public class ChatRepository {
                     id, chat_id, user_prompt, enhanced_prompt, status, error_message,
                     created_at, completed_at, sort_order, model, size, format, style,
                     prompt_upsampling, steps, guidance, seed, cost, mood_json, mood_id, frame_json, frame_id, source,
-                    saved_image_ids, action, action_target, action_source
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    saved_image_ids, action, action_target, action_source, google_search, image_search,
+                    transparent_background, thinking_level
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -314,6 +315,7 @@ public class ChatRepository {
             stmt.setString(25, action != null ? action.kind().name() : null);
             stmt.setString(26, action != null ? action.target() : null);
             stmt.setString(27, action != null ? action.sourcePath() : null);
+            setGeminiParameters(stmt, 28, entry);
 
             stmt.executeUpdate();
         }
@@ -334,7 +336,8 @@ public class ChatRepository {
                     user_prompt = ?, enhanced_prompt = ?, status = ?, error_message = ?,
                     completed_at = ?, sort_order = ?, model = ?, size = ?, format = ?, style = ?,
                     prompt_upsampling = ?, steps = ?, guidance = ?, seed = ?, cost = ?, mood_json = ?, mood_id = ?,
-                    frame_json = ?, frame_id = ?
+                    frame_json = ?, frame_id = ?, google_search = ?, image_search = ?, transparent_background = ?,
+                    thinking_level = ?
                 WHERE id = ? AND deleted_at IS NULL
                 """ + (chatInUse ? " AND chat_id IN (SELECT id FROM chats WHERE deleted_at IS NULL)" : "");
 
@@ -359,10 +362,26 @@ public class ChatRepository {
             stmt.setString(17, entry.getMood() != null ? entry.getMood().moodId() : null);
             stmt.setString(18, entry.getFrame() != null ? entry.getFrame().toJson() : null);
             stmt.setString(19, entry.getFrame() != null ? entry.getFrame().frameId() : null);
-            stmt.setString(20, entry.getId());
+            setGeminiParameters(stmt, 20, entry);
+            stmt.setString(24, entry.getId());
 
             return stmt.executeUpdate();
         }
+    }
+
+    /*  the Gemini parameters of an entry from the given index on, null for one the order did not send  */
+    private static void setGeminiParameters(PreparedStatement stmt, int index, ChatEntry entry) throws SQLException {
+        setFlag(stmt, index, entry.getGoogleSearch());
+        setFlag(stmt, index + 1, entry.getImageSearch());
+        setFlag(stmt, index + 2, entry.getTransparentBackground());
+        stmt.setString(index + 3, entry.getThinkingLevel());
+    }
+
+    private static void setFlag(PreparedStatement stmt, int index, Boolean flag) throws SQLException {
+        if (flag != null)
+            stmt.setInt(index, flag ? 1 : 0);
+        else
+            stmt.setNull(index, Types.INTEGER);
     }
 
     /**
@@ -786,6 +805,10 @@ public class ChatRepository {
                 .source(ChatEntry.Source.valueOf(rs.getString("source")))
                 .savedImageIds(savedImageIds(rs.getString("saved_image_ids")))
                 .action(action(rs))
+                .googleSearch(flag(rs, "google_search"))
+                .imageSearch(flag(rs, "image_search"))
+                .transparentBackground(flag(rs, "transparent_background"))
+                .thinkingLevel(rs.getString("thinking_level"))
                 .promptUpsampling(rs.getBoolean("prompt_upsampling"))
                 .safetyTolerance((int) rs.getDouble("guidance")) // repurposed guidance column
                 .seed(rs.getLong("seed"))
@@ -804,6 +827,12 @@ public class ChatRepository {
     /*  the IDs of the saved images of an entry, stored comma separated; null for none  */
     private static List<String> savedImageIds(String column) {
         return column == null || column.isBlank() ? List.of() : List.of(column.split(","));
+    }
+
+    /*  a stored 0/1 flag, null if the column is null  */
+    private static Boolean flag(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? null : value != 0;
     }
 
     /*  the action of the full view an entry was made by, null for a generation or an unknown action  */

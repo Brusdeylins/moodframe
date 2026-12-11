@@ -3,10 +3,12 @@ package art.moodframe.mcp;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatCost;
 import art.moodframe.model.ChatEntry;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.EntryFrame;
 import art.moodframe.model.EntryMood;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.model.GenerationModel;
+import art.moodframe.model.ModelParameters;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.library.LibraryEvents;
 import art.moodframe.util.DownloadsFolder;
@@ -48,9 +50,9 @@ class ChatTools {
 
     private static final List<String> SIZES = List.of("preview", "original");
 
-    /*  an image found in the chats, copied out of the models  */
+    /*  an image found in the chats, copied out of the models, with its chat and entry  */
     record Found(String entryId, String path, boolean video, int width, int height, String chatName,
-            LocalDateTime createdAt) {
+            LocalDateTime createdAt, Chat chat, ChatEntry entry) {
 
         /*  the name the download button gives the file, without numbering; reads the file, null without one  */
         String downloadName() {
@@ -92,14 +94,20 @@ class ChatTools {
         chat.set("limit", McpTools.integer("The maximum number of entries", 1, 100, 20));
         tools.add("get_chat", "Gets the entries of a chat page by page, oldest first: prompt of the user, mood, frame, "
                 + "model (name and fixed id), status, image IDs, cost in USD, source (UI for the send button of "
-                + "MoodFrame, MCP for generate).", McpTools.input(chat, "chatId"), this::getChat);
+                + "MoodFrame, MCP for generate, cut_out and upscale), action (CUT_OUT or UPSCALE for an entry made "
+                + "by cut_out or upscale or the full view of MoodFrame, null for a generation).",
+                McpTools.input(chat, "chatId"), this::getChat);
 
         ObjectNode entry = McpTools.JSON.createObjectNode();
         entry.set("entryId", McpTools.string("The ID of the chat entry, see get_chat"));
         tools.add("get_entry", "Gets a chat entry: status, error text, prompt of the user and final prompt, model, "
                 + "mood and frame as used, cost in USD, source (UI for the send button of MoodFrame, MCP for "
-                + "generate) and the images with file path, pixel size, file size and downloadName, the file name "
-                + "the download button of MoodFrame gives the image (see download_image).",
+                + "generate, cut_out and upscale), params (the parameters googleSearch, imageSearch, "
+                + "transparentBackground and thinkingLevel the order sent; one it did not send is left out, {} for an "
+                + "entry from before MoodFrame 2.1.10), action (null for a generation, else kind CUT_OUT or UPSCALE, "
+                + "resolution, sourceImageId, the ID of the source image, null once it is deleted, and sourcePath) "
+                + "and the images with file path, pixel size, file size and downloadName, the file name the download "
+                + "button of MoodFrame gives the image (see download_image).",
                 McpTools.input(entry, "entryId"), this::getEntry);
 
         ObjectNode image = McpTools.JSON.createObjectNode();
@@ -175,8 +183,8 @@ class ChatTools {
                 for (ChatEntry entry : chat.getEntries())
                     if (shown(chat) && shown(entry) && entry.getId().equals(entryId)) {
                         entry.getImages().stream().filter(ChatTools::shown)
-                                .forEach((GeneratedImage image) -> images.add(found(chat, image)));
-                        return entryDetails(entry);
+                                .forEach((GeneratedImage image) -> images.add(found(chat, entry, image)));
+                        return entryDetails(entry, all);
                     }
             return null;
         });
@@ -253,9 +261,9 @@ class ChatTools {
     private static Found file(ChatLibrary chats, String imageId) throws McpTools.ToolException {
         Found found = chats.read((List<Chat> all) -> all.stream().filter(ChatTools::shown)
                 .flatMap((Chat chat) -> chat.getEntries().stream().filter(ChatTools::shown)
-                        .flatMap((ChatEntry entry) -> entry.getImages().stream())
-                        .filter((GeneratedImage image) -> image.getId().equals(imageId) && shown(image))
-                        .map((GeneratedImage image) -> found(chat, image)))
+                        .flatMap((ChatEntry entry) -> entry.getImages().stream()
+                                .filter((GeneratedImage image) -> image.getId().equals(imageId) && shown(image))
+                                .map((GeneratedImage image) -> found(chat, entry, image))))
                 .findFirst().orElse(null));
         if (found == null)
             throw new McpTools.ToolException("No image with the ID '" + imageId + "', see get_entry");
@@ -264,8 +272,15 @@ class ChatTools {
         return found;
     }
 
-    /*  a shown image with its file, which must not be a video  */
-    private static Found find(ChatLibrary chats, String imageId) throws McpTools.ToolException {
+    /**
+     * Finds a shown image with its file, which must not be a video.
+     *
+     * @param chats   the chats
+     * @param imageId the ID of the image
+     * @return the image with its chat and entry
+     * @throws McpTools.ToolException if there is no such image, its file is missing or it is a video
+     */
+    static Found find(ChatLibrary chats, String imageId) throws McpTools.ToolException {
         Found found = file(chats, imageId);
         if (found.video())
             throw new McpTools.ToolException("'" + imageId + "' is a video, its file is " + found.path());
@@ -276,12 +291,13 @@ class ChatTools {
      * Copies an image with what names its download, inside {@link ChatLibrary#read}.
      *
      * @param chat  the chat of the image
+     * @param entry the entry of the image
      * @param image the image
      * @return the copy
      */
-    static Found found(Chat chat, GeneratedImage image) {
+    static Found found(Chat chat, ChatEntry entry, GeneratedImage image) {
         return new Found(image.getChatEntryId(), image.getLocalFilePath(), image.isVideo(), image.getImageWidth(),
-                image.getImageHeight(), chat.getName(), image.getCreatedAt());
+                image.getImageHeight(), chat.getName(), image.getCreatedAt(), chat, entry);
     }
 
     /**
@@ -375,11 +391,12 @@ class ChatTools {
         ArrayNode images = node.putArray("imageIds");
         entry.getImages().stream().filter(ChatTools::shown)
                 .forEach((GeneratedImage image) -> images.add(image.getId()));
-        return node.put("cost", McpTools.usd(entry.getCost())).put("createdAt", McpTools.time(entry.getCreatedAt()))
+        node.put("cost", McpTools.usd(entry.getCost())).put("createdAt", McpTools.time(entry.getCreatedAt()))
                 .put("source", entry.getSource().name());
+        return node.put("action", entry.getAction() != null ? entry.getAction().kind().name() : null);
     }
 
-    private static ObjectNode entryDetails(ChatEntry entry) {
+    private static ObjectNode entryDetails(ChatEntry entry, List<Chat> all) {
         ObjectNode node = McpTools.JSON.createObjectNode().put("id", entry.getId()).put("chatId", entry.getChatId())
                 .put("status", entry.getStatus().name()).put("error", entry.getErrorMessage())
                 .put("prompt", entry.getUserPrompt()).put("finalPrompt", entry.getEnhancedPrompt())
@@ -389,6 +406,8 @@ class ChatTools {
         node.set("frame", entry.getFrame() != null ? McpTools.parse(entry.getFrame().toJson()) : null);
         node.put("cost", McpTools.usd(entry.getCost())).put("createdAt", McpTools.time(entry.getCreatedAt()))
                 .put("completedAt", McpTools.time(entry.getCompletedAt())).put("source", entry.getSource().name());
+        node.set("params", params(entry));
+        node.set("action", action(entry.getAction(), all));
         ArrayNode images = node.putArray("images");
         entry.getImages().stream().filter(ChatTools::shown).forEach((GeneratedImage image) -> images.addObject()
                 .put("id", image.getId()).put("path", image.getLocalFilePath()).put("width", image.getImageWidth())
@@ -396,6 +415,34 @@ class ChatTools {
                 .put("mimeType", image.getMimeType()).put("video", image.isVideo())
                 .put("downloadStatus", image.getDownloadStatus() != null ? image.getDownloadStatus().name() : null));
         return node;
+    }
+
+    /*  the Gemini parameters the order of an entry sent, under the names of get_capabilities; unset ones left out  */
+    private static ObjectNode params(ChatEntry entry) {
+        ObjectNode params = McpTools.JSON.createObjectNode();
+        if (entry.getGoogleSearch() != null)
+            params.put(ModelParameters.GOOGLE_SEARCH.name(), entry.getGoogleSearch());
+        if (entry.getImageSearch() != null)
+            params.put(ModelParameters.IMAGE_SEARCH.name(), entry.getImageSearch());
+        if (entry.getTransparentBackground() != null)
+            params.put(ModelParameters.TRANSPARENT_BACKGROUND.name(), entry.getTransparentBackground());
+        if (entry.getThinkingLevel() != null)
+            params.put(ModelParameters.THINKING_LEVEL.name(), entry.getThinkingLevel());
+        return params;
+    }
+
+    /*  the action an entry was made by, with the shown image of its source file; null for a generation  */
+    private static ObjectNode action(EntryAction action, List<Chat> all) {
+        if (action == null)
+            return null;
+        String path = action.sourcePath();
+        String sourceImageId = path == null ? null : all.stream().filter(ChatTools::shown)
+                .flatMap((Chat chat) -> chat.getEntries().stream().filter(ChatTools::shown))
+                .flatMap((ChatEntry entry) -> entry.getImages().stream())
+                .filter((GeneratedImage image) -> shown(image) && path.equals(image.getLocalFilePath()))
+                .map(GeneratedImage::getId).findFirst().orElse(null);
+        return McpTools.JSON.createObjectNode().put("kind", action.kind().name()).put("resolution", action.target())
+                .put("sourceImageId", sourceImageId).put("sourcePath", path);
     }
 
     /*  the mood of an entry: the chosen one, or the one a changed combination started from  */

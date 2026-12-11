@@ -12,6 +12,7 @@ import art.moodframe.model.GenerationModel;
 import art.moodframe.model.ImageDimensions;
 import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.model.ModelFamilies;
+import art.moodframe.model.ModelParameter;
 import art.moodframe.model.ModelParameters;
 import art.moodframe.model.SavedImage;
 import art.moodframe.service.chat.ChatLibrary;
@@ -25,6 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -413,6 +415,15 @@ public class GenerationService {
                 ? AspectRatios.nearestForItem(target.aspectRatio(), item) : null;
         double totalCost = quote(model, order).total();
 
+        /*  The Gemini parameters the order sends, as the entry keeps them: "Cut out" a transparent background,
+            "Upscale" no search and no thinking level, and the transparency of its source once read (see below)  */
+        EntryAction action = order.action();
+        boolean upscale = action != null && action.kind() == EntryAction.Kind.UPSCALE;
+        Boolean transparent = action != null ? Boolean.valueOf(action.kind() == EntryAction.Kind.CUT_OUT)
+                : parameters.transparentBackground();
+        String thinkingLevel = parameters.thinkingLevel() != null
+                ? parameters.thinkingLevel().toLowerCase(Locale.ROOT) : null;
+
         /*  The entry keeps the prompt of the user (for the copy button) and the fixed id of the model, which depends on
             no language or price; the request gets the prompt with the building blocks  */
         ChatEntry entry = new ChatEntry.Builder()
@@ -429,7 +440,12 @@ public class GenerationService {
                 .frame(EntryFrame.of(target.frame(), target.changed(), target.aspectRatio(), target.resolution()))
                 .source(order.source())
                 .savedImageIds(order.savedImageIds())
-                .action(order.action())
+                .action(action)
+                .googleSearch(upscale ? null : sent(model, ModelParameters.GOOGLE_SEARCH, parameters.googleSearch()))
+                .imageSearch(upscale ? null : sent(model, ModelParameters.IMAGE_SEARCH, parameters.imageSearch()))
+                .transparentBackground(upscale ? null
+                        : sent(model, ModelParameters.TRANSPARENT_BACKGROUND, transparent))
+                .thinkingLevel(upscale ? null : sent(model, ModelParameters.THINKING_LEVEL, thinkingLevel))
                 .safetyTolerance(parameters.safetyTolerance())
                 .seed(parameters.seed() != null ? parameters.seed() : 0)
                 .cost(totalCost)
@@ -457,19 +473,22 @@ public class GenerationService {
         });
 
         /*  "Upscale" keeps the transparency of its source, whatever the switch shows: its pixels are read on the store
-            thread after the entry is stored, never on the calling one; an unreadable source goes out as opaque  */
-        EntryAction action = order.action();
-        CompletableFuture<Void> ready = action != null && action.kind() == EntryAction.Kind.UPSCALE
+            thread after the entry is stored, never on the calling one; an unreadable source goes out as opaque. The
+            entry keeps the transparency sent, stored with its next change  */
+        CompletableFuture<Void> ready = upscale
                 ? stored.thenRunAsync(() -> {
+                    boolean sourceTransparent;
                     try {
-                        request.setTransparentBackground(thumbnails != null
-                                && thumbnails.isTransparent(action.sourcePath()));
+                        sourceTransparent = thumbnails != null && thumbnails.isTransparent(action.sourcePath());
                     }
                     catch (RuntimeException failure) {
                         logger.warn("Cannot read the transparency of the source {} of the entry {}, upscaled as opaque",
                                 action.sourcePath(), entry.getId(), failure);
-                        request.setTransparentBackground(false);
+                        sourceTransparent = false;
                     }
+                    request.setTransparentBackground(sourceTransparent);
+                    entry.setTransparentBackground(sent(model, ModelParameters.TRANSPARENT_BACKGROUND,
+                            sourceTransparent));
                 }, store)
                 : stored;
         ready.exceptionally((Throwable failure) -> {
@@ -497,6 +516,11 @@ public class GenerationService {
                         logger.error("Failed to submit API request", throwable);
                 });
         return new Submission(entry, stored, submitted, finished);
+    }
+
+    /*  a parameter of the order as its entry keeps it, null if the model takes none  */
+    private static <T> T sent(GenerationModel model, ModelParameter parameter, T value) {
+        return model.parameter(parameter.name()) != null ? value : null;
     }
 
     /**

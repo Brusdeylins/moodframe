@@ -57,8 +57,9 @@ class GenerateTools {
 
     private static final int MAX_COUNT = ImageGenerationRequest.MAX_IMAGE_COUNT;
     private static final int MAX_REFERENCES = 14;
-    private static final int DEFAULT_WAIT = 120;
-    private static final int MAX_WAIT = 600;
+    /*  the seconds an order waits for its result without 'wait', and at most; the image actions share them  */
+    static final int DEFAULT_WAIT = 120;
+    static final int MAX_WAIT = 600;
 
     /*  without frame and aspect ratio, as the request of a model without target  */
     private static final String SQUARE = "1:1";
@@ -199,7 +200,23 @@ class GenerateTools {
         if (chat == null)
             throw new McpTools.ToolException("No chat with the ID '" + chatId + "', see list_chats");
         int wait = McpTools.number(arguments, "wait", 0, MAX_WAIT, DEFAULT_WAIT);
-        GenerationOrder order = order(arguments, chat, true);
+        return submit(chats, generation, order(arguments, chat, true), wait);
+    }
+
+    /**
+     * Places an order and answers like {@code generate}: waits up to {@code wait} seconds and returns the entry id,
+     * its status, the format the model makes, the cost and, once completed, the images; a hint if still running.
+     *
+     * @param chats      the chats, read for the images of the entry
+     * @param generation carries out the order
+     * @param order      the order with its chat
+     * @param wait       the seconds to wait for the result, 0 to return at once
+     * @return the answer
+     * @throws McpTools.ToolException if the order is refused; nothing is stored or sent then
+     */
+    static McpTools.Result submit(ChatLibrary chats, GenerationService generation, GenerationOrder order, int wait)
+            throws McpTools.ToolException {
+        Chat chat = order.chat();
         GenerationService.Preview preview = generation.preview(order);
 
         GenerationService.Submission submission;
@@ -230,8 +247,9 @@ class GenerateTools {
         ChatEntry entry = submission.entry();
         List<ChatTools.Found> files = new ArrayList<>();
         ObjectNode result = chats.read((List<Chat> all) -> {
-            ObjectNode node = McpTools.JSON.createObjectNode().put("entryId", entry.getId()).put("chatId", chatId)
-                    .put("status", entry.getStatus().name()).put("error", entry.getErrorMessage());
+            ObjectNode node = McpTools.JSON.createObjectNode().put("entryId", entry.getId())
+                    .put("chatId", chat.getId()).put("status", entry.getStatus().name())
+                    .put("error", entry.getErrorMessage());
             format(node, order, preview);
             node.put("cost", McpTools.usd(entry.getCost()));
             ArrayNode images = node.putArray("images");
@@ -240,7 +258,7 @@ class GenerateTools {
                 images.addObject().put("id", image.getId()).put("path", image.getLocalFilePath())
                         .put("video", image.isVideo()).put("width", image.getImageWidth())
                         .put("height", image.getImageHeight());
-                files.add(ChatTools.found(chat, image));
+                files.add(ChatTools.found(chat, entry, image));
             });
             return node;
         });
@@ -252,14 +270,14 @@ class GenerateTools {
     }
 
     /*  the model and the format it makes of the target  */
-    private static void format(ObjectNode node, GenerationOrder order, GenerationService.Preview preview) {
+    static void format(ObjectNode node, GenerationOrder order, GenerationService.Preview preview) {
         node.put("model", order.modelId()).put("name", GenerationModel.displayNameOf(order.modelId()))
                 .put("aspectRatio", preview.aspectRatio()).put("resolution", preview.resolution())
                 .put("count", order.imageCount());
     }
 
     /*  a cost in USD, null if unknown  */
-    private static JsonNode cost(double amount) {
+    static JsonNode cost(double amount) {
         return amount > 0 ? McpTools.JSON.getNodeFactory().numberNode(McpTools.usd(amount))
                 : McpTools.JSON.getNodeFactory().nullNode();
     }

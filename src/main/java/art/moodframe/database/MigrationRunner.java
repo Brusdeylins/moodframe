@@ -75,7 +75,8 @@ final class MigrationRunner {
             new Migration("031", "Drop_chat_timestamp_triggers"),
             new Migration("032", "Add_saved_images"),
             new Migration("033", "Add_saved_image_instruction"),
-            new Migration("034", "Add_action_to_chat_entries"));
+            new Migration("034", "Add_action_to_chat_entries"),
+            new Migration("035", "Add_gemini_parameters_to_chat_entries"));
 
     private MigrationRunner() {
     }

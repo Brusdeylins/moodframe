@@ -1,9 +1,11 @@
 package art.moodframe.mcp;
 
 import art.moodframe.config.ApplicationConfig;
+import art.moodframe.model.ApiProvider;
 import art.moodframe.model.AspectRatios;
 import art.moodframe.model.CameraSettings;
 import art.moodframe.model.ColorStyle;
+import art.moodframe.model.EntryAction;
 import art.moodframe.model.Frame;
 import art.moodframe.model.GenerationCost;
 import art.moodframe.model.GenerationModel;
@@ -12,6 +14,7 @@ import art.moodframe.model.ModelParameter;
 import art.moodframe.model.ModelParameters;
 import art.moodframe.model.Mood;
 import art.moodframe.model.PromptBlock;
+import art.moodframe.service.generation.EntryActions;
 import art.moodframe.service.generation.GenerationService;
 import art.moodframe.service.library.ColorStyleService;
 import art.moodframe.service.library.FavoriteService;
@@ -90,8 +93,9 @@ class LibraryTools {
         tools.add("get_capabilities", "Gets what can be generated: the models of the enabled providers with a key "
                 + "(fixed id, name, family, provider, aspect ratios, resolutions, maximum reference images, estimated "
                 + "cost in USD per image (FLUX.2: for 1 megapixel, video: for 8 s, null if unknown), maximum prompt "
-                + "length in characters, additional parameters as JSON schema) and the values of the camera "
-                + "settings.", McpTools.input(none), this::capabilities);
+                + "length in characters, additional parameters as JSON schema), the values of the camera settings "
+                + "and imageActions, the actions cut_out and upscale: available with a key of Google Gemini, the "
+                + "resolutions and their cost in USD per image.", McpTools.input(none), this::capabilities);
 
         tools.add("list_moods", "Lists the moods: id, name, standard or own, favorite and the five building blocks "
                 + "(id and name; inTrash if the block lies in the trash).", McpTools.input(none), this::listMoods);
@@ -148,7 +152,25 @@ class LibraryTools {
             node.set("parameters", parameters(model));
         }
         result.set("camera", camera());
+
+        /*  "Cut out" and "Upscale" of the full view (cut_out, upscale): Nano Banana 3, priced per resolution  */
+        ObjectNode actions = result.putObject("imageActions")
+                .put("available", config.accounts().hasApiKey(ApiProvider.GOOGLE_GEMINI));
+        ObjectNode cutOut = actions.putObject("cutOut").put("maxResolution", EntryAction.MAX_CUT_OUT);
+        cutOut.set("cost", actionCosts(EntryActions.CUT_OUT_TARGETS));
+        ObjectNode upscale = actions.putObject("upscale");
+        upscale.set("resolutions", McpTools.JSON.valueToTree(EntryActions.UPSCALE_TARGETS));
+        upscale.set("cost", actionCosts(EntryActions.UPSCALE_TARGETS));
         return new McpTools.Result(result);
+    }
+
+    /*  the price per image of the variant of Nano Banana 3 of each resolution, in USD  */
+    private static ObjectNode actionCosts(List<String> resolutions) {
+        ObjectNode costs = McpTools.JSON.createObjectNode();
+        for (String resolution : resolutions)
+            costs.put(resolution, McpTools.usd(GenerationCost.quote(EntryActions.model(resolution), null, null, 1)
+                    .perImage()));
+        return costs;
     }
 
     /**

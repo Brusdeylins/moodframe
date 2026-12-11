@@ -46,7 +46,7 @@ public class ChatEntry {
     public enum Source {
         /** The send button of the main window, also for every entry from before */
         UI,
-        /** The tool {@code generate} of the MCP server */
+        /** The tools {@code generate}, {@code cut_out} and {@code upscale} of the MCP server */
         MCP
     }
     
@@ -71,6 +71,10 @@ public class ChatEntry {
     private Source source = Source.UI;
     private List<String> savedImageIds = List.of();
     private EntryAction action;
+    private Boolean googleSearch;
+    private Boolean imageSearch;
+    private Boolean transparentBackground;
+    private String thinkingLevel;
     private boolean promptUpsampling;
     private int safetyTolerance;
     private long seed;
@@ -121,6 +125,10 @@ public class ChatEntry {
         private Source source = Source.UI;
         private List<String> savedImageIds = List.of();
         private EntryAction action = null;
+        private Boolean googleSearch = null;
+        private Boolean imageSearch = null;
+        private Boolean transparentBackground = null;
+        private String thinkingLevel = null;
         private boolean promptUpsampling = false;
         private int safetyTolerance = 2;
         private long seed = -1;
@@ -233,6 +241,26 @@ public class ChatEntry {
             return this;
         }
 
+        public Builder googleSearch(Boolean googleSearch) {
+            this.googleSearch = googleSearch;
+            return this;
+        }
+
+        public Builder imageSearch(Boolean imageSearch) {
+            this.imageSearch = imageSearch;
+            return this;
+        }
+
+        public Builder transparentBackground(Boolean transparentBackground) {
+            this.transparentBackground = transparentBackground;
+            return this;
+        }
+
+        public Builder thinkingLevel(String thinkingLevel) {
+            this.thinkingLevel = thinkingLevel;
+            return this;
+        }
+
         public Builder cost(double cost) {
             this.cost = cost;
             return this;
@@ -267,6 +295,10 @@ public class ChatEntry {
             entry.setSource(source);
             entry.setSavedImageIds(savedImageIds);
             entry.setAction(action);
+            entry.setGoogleSearch(googleSearch);
+            entry.setImageSearch(imageSearch);
+            entry.setTransparentBackground(transparentBackground);
+            entry.setThinkingLevel(thinkingLevel);
             entry.setPromptUpsampling(promptUpsampling);
             entry.setSafetyTolerance(safetyTolerance);
             entry.setSeed(seed);
@@ -447,6 +479,45 @@ public class ChatEntry {
 
     public void setAction(EntryAction action) {
         this.action = action;
+    }
+
+    /*  The Gemini parameters the order sent, each null if it sent none (API default), the model takes none or the
+        entry is from before 2.1.10  */
+
+    /** Whether the order grounded the image in a Google Search, null if it sent no value. */
+    public Boolean getGoogleSearch() {
+        return googleSearch;
+    }
+
+    public void setGoogleSearch(Boolean googleSearch) {
+        this.googleSearch = googleSearch;
+    }
+
+    /** Whether the order also grounded the image in a Google image search, null if it sent no value. */
+    public Boolean getImageSearch() {
+        return imageSearch;
+    }
+
+    public void setImageSearch(Boolean imageSearch) {
+        this.imageSearch = imageSearch;
+    }
+
+    /** Whether the order asked for a transparent background, null if it sent no value. */
+    public Boolean getTransparentBackground() {
+        return transparentBackground;
+    }
+
+    public void setTransparentBackground(Boolean transparentBackground) {
+        this.transparentBackground = transparentBackground;
+    }
+
+    /** The thinking level the order sent ({@code minimal}, {@code medium}, {@code high}), null for none. */
+    public String getThinkingLevel() {
+        return thinkingLevel;
+    }
+
+    public void setThinkingLevel(String thinkingLevel) {
+        this.thinkingLevel = thinkingLevel;
     }
 
     public boolean isPromptUpsampling() {

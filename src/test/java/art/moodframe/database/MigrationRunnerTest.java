@@ -198,7 +198,7 @@ class MigrationRunnerTest {
                  Statement stmt = connection.createStatement();
                  ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM schema_migrations")) {
                 assertTrue(rs.next());
-                assertEquals(34 - 1, rs.getInt(1), "V001 to V034 without V012, each once");
+                assertEquals(35 - 1, rs.getInt(1), "V001 to V035 without V012, each once");
             }
         }
     }
@@ -256,6 +256,39 @@ class MigrationRunnerTest {
             assertNull(rs.getString(3));
             assertNull(rs.getString(4));
             assertTrue(versions(connection).contains("034"));
+        }
+    }
+
+    @Test
+    void aLibraryOf219GetsTheGeminiParameterColumnsOfItsEntriesUnset() throws Exception {
+        Path path = tempDir.resolve("before-v035.db");
+        DatabaseManager database = new DatabaseManager(path);
+        database.initialize();
+
+        /*  A library of 2.1.9: the chat entries without the columns of V035, one entry stored  */
+        try (Connection connection = database.getConnection(); Statement stmt = connection.createStatement()) {
+            stmt.executeUpdate("ALTER TABLE chat_entries DROP COLUMN google_search");
+            stmt.executeUpdate("ALTER TABLE chat_entries DROP COLUMN image_search");
+            stmt.executeUpdate("ALTER TABLE chat_entries DROP COLUMN transparent_background");
+            stmt.executeUpdate("ALTER TABLE chat_entries DROP COLUMN thinking_level");
+            stmt.executeUpdate("DELETE FROM schema_migrations WHERE version = '035'");
+            stmt.executeUpdate("INSERT INTO chats (id, name) VALUES ('c', 'Chat')");
+            stmt.executeUpdate("INSERT INTO chat_entries (id, chat_id, user_prompt, status, model, action) "
+                    + "VALUES ('e', 'c', 'a cat', 'COMPLETED', 'NANO_BANANA3_2K', NULL)");
+        }
+
+        new DatabaseManager(path).initialize();
+
+        try (Connection connection = database.getConnection(); Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT user_prompt, google_search, image_search, "
+                     + "transparent_background, thinking_level FROM chat_entries WHERE id = 'e'")) {
+            assertTrue(rs.next());
+            assertEquals("a cat", rs.getString(1));
+            assertNull(rs.getObject(2));
+            assertNull(rs.getObject(3));
+            assertNull(rs.getObject(4));
+            assertNull(rs.getString(5));
+            assertTrue(versions(connection).contains("035"));
         }
     }
 
