@@ -135,7 +135,9 @@ class GenerateTools {
                 + "prompt", MAX_REFERENCES));
         ObjectNode params = McpTools.JSON.createObjectNode().put("type", "object")
                 .put("description", "The parameters of the model as get_capabilities lists them for it; a missing "
-                        + "one takes the default of MoodFrame")
+                        + "one takes the default get_capabilities lists for it; googleSearch, imageSearch and "
+                        + "transparentBackground are off without a value, the choices of the generation panel of "
+                        + "MoodFrame do not apply to MCP orders")
                 .put("additionalProperties", false);
         ObjectNode paramSchemas = params.putObject("properties");
         for (ModelParameter parameter : ModelParameters.all())
@@ -382,6 +384,11 @@ class GenerateTools {
         Boolean upsampling = (Boolean) value(params, model.parameter(ModelParameters.PROMPT_UPSAMPLING.name()));
         Boolean imageSearch = (Boolean) value(params, model.parameter(ModelParameters.IMAGE_SEARCH.name()));
         Boolean transparent = (Boolean) value(params, model.parameter(ModelParameters.TRANSPARENT_BACKGROUND.name()));
+
+        /*  Without the Google Search the provider gets no search tool at all, so the image search would not run  */
+        if (Boolean.TRUE.equals(imageSearch) && !Boolean.TRUE.equals(googleSearch))
+            throw new McpTools.ToolException("The parameter '" + ModelParameters.IMAGE_SEARCH.name() + "' needs '"
+                    + ModelParameters.GOOGLE_SEARCH.name() + "': true");
         int tolerance = safety != null ? safety.intValue() : config.generation().getFlux2SafetyTolerance();
         return new GenerationOrder.Parameters(seed != null ? seed.longValue() : null, tolerance,
                 safety != null ? safety.intValue() : null, upsampling != null && upsampling, thinkingLevel,

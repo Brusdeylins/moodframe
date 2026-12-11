@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.10 (unreleased)
+
+### BUGFIX
+- MCP: `generate` and `preview_generation` refuse `imageSearch` without `googleSearch` instead of silently running no
+  search at all
+- MCP: the description of `params` tells that `googleSearch`, `imageSearch` and `transparentBackground` are off
+  without a value; the choices of the generation panel do not apply to MCP orders
+- MCP: `get_image` returns the preview of a transparent image as PNG with its alpha channel instead of a JPEG on white
+
 ## 2.1.9 (2026-12-09)
 
 ### FEATURE

@@ -720,6 +720,58 @@ class McpEditToolsTest {
     }
 
     @Test
+    void theImageSearchNeedsTheGoogleSearch() throws Exception {
+
+        /*  An own set of tools with Gemini enabled; the library and the provider are those of the other tests  */
+        ApplicationConfig config = ConfigMocks.config();
+        when(config.paths()).thenReturn(art.moodframe.config.LibraryPaths.under(tempDir));
+        when(config.accounts().isEnabled(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
+        when(config.accounts().hasApiKey(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
+        when(config.accounts().getOpenAiModels()).thenReturn(List.of());
+        McpTools gemini = McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages,
+                new TrashCenter(), new LibraryEvents(), new GenerationService(config, chats, moods, provider,
+                        MockProviders.preparing(config), Runnable::run), new MoodAnalysisService(null, null, config));
+        GenerationModel model = GenerationModel.NANO_BANANA3_1K;
+        String order = "\"prompt\":\"a harbor\",\"model\":\"" + model.name() + "\",\"count\":1,\"params\":";
+        String chatId = call("create_chat", "{\"name\":\"Search\"}").path("id").asText();
+
+        /*  The image search alone is refused, nothing is sent  */
+        int sent = provider.sent.size();
+        for (String tool : List.of("preview_generation", "generate")) {
+            ObjectNode response = gemini.call(tool, JSON.readTree("{\"chatId\":\"" + chatId + "\"," + order
+                    + "{\"imageSearch\":true}}"));
+            assertTrue(response.path("isError").asBoolean(), () -> tool + " should fail: " + response);
+            String message = response.path("content").get(0).path("text").asText();
+            assertTrue(message.contains("'imageSearch'") && message.contains("'googleSearch'"), message);
+        }
+        assertEquals(sent, provider.sent.size(), "nothing is sent");
+
+        /*  Together with the Google Search both are booked; without the image search the order is taken  */
+        ObjectNode both = gemini.call("preview_generation", JSON.readTree("{" + order
+                + "{\"googleSearch\":true,\"imageSearch\":true}}"));
+        assertFalse(both.path("isError").asBoolean(), both::toString);
+        assertEquals(McpTools.usd(GenerationCost.estimate(model, null) + 2 * GenerationCost.SEARCH_PER_REQUEST),
+                both.path("structuredContent").path("cost").asDouble());
+        ObjectNode without = gemini.call("preview_generation", JSON.readTree("{" + order + "{\"imageSearch\":false}}"));
+        assertFalse(without.path("isError").asBoolean(), without::toString);
+    }
+
+    @Test
+    void theParamsTellThatTheSearchesAndTheTransparencyAreOffWithoutAValue() {
+        for (JsonNode tool : tools.list()) {
+            String name = tool.path("name").asText();
+            if (!name.equals("generate") && !name.equals("preview_generation"))
+                continue;
+            String description = tool.path("inputSchema").path("properties").path("params").path("description")
+                    .asText();
+            assertTrue(description.contains("googleSearch, imageSearch and transparentBackground are off without a "
+                    + "value"), name + ": " + description);
+        }
+        assertEquals(2, StreamSupport.stream(tools.list().spliterator(), false).filter((JsonNode tool) -> List.of(
+                "generate", "preview_generation").contains(tool.path("name").asText())).count());
+    }
+
+    @Test
     void theParametersAreCheckedAgainstTheTableOfTheModel() throws Exception {
         String flex = "{\"prompt\":\"x\",\"model\":\"FLUX2_FLEX\",\"params\":";
         call("preview_generation", flex + "{\"guidance\":1.5,\"steps\":50,\"seed\":7,\"safetyTolerance\":5}}");

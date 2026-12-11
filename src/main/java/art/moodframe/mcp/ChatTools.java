@@ -11,6 +11,7 @@ import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.library.LibraryEvents;
 import art.moodframe.util.DownloadsFolder;
 import art.moodframe.util.ImageFormat;
+import art.moodframe.util.ImageImport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -103,8 +104,8 @@ class ChatTools {
 
         ObjectNode image = McpTools.JSON.createObjectNode();
         image.set("imageId", McpTools.string("The ID of the image, see get_entry or get_chat"));
-        image.set("size", McpTools.choice("'preview' scales the long edge to " + PREVIEW_EDGE + " px (JPEG), "
-                + "'original' returns the file as it is", SIZES, "preview"));
+        image.set("size", McpTools.choice("'preview' scales the long edge to " + PREVIEW_EDGE + " px (JPEG, PNG for a "
+                + "transparent image), 'original' returns the file as it is", SIZES, "preview"));
         tools.add("get_image", "Gets an image as MCP image content, as preview or original, with its file path and "
                 + "downloadName, the file name the download button of MoodFrame gives it, like 'Lighthouse series "
                 + "2026-11-16 17.36.17.png'; use it to save the image, or download_image.",
@@ -206,8 +207,14 @@ class ChatTools {
                 double scale = (double) PREVIEW_EDGE / Math.max(width, height);
                 width = Math.max(1, (int) Math.round(width * scale));
                 height = Math.max(1, (int) Math.round(height * scale));
-                data = jpeg(image, width, height);
-                mimeType = "image/jpeg";
+                if (ImageImport.hasAlpha(image)) {
+                    data = png(image, width, height);
+                    mimeType = "image/png";
+                }
+                else {
+                    data = jpeg(image, width, height);
+                    mimeType = "image/jpeg";
+                }
             }
         }
 
@@ -322,6 +329,20 @@ class ChatTools {
         graphics.dispose();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(scaled, "jpg", out);
+        return out.toByteArray();
+    }
+
+    /*  the image scaled down, as PNG with its alpha channel  */
+    static byte[] png(BufferedImage image, int width, int height) throws IOException {
+        BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = scaled.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        graphics.drawImage(image, 0, 0, width, height, null);
+        graphics.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (!ImageIO.write(scaled, "png", out))
+            throw new IOException("No PNG writer");
         return out.toByteArray();
     }
 

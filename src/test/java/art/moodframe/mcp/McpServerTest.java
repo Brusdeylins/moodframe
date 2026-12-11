@@ -69,6 +69,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -94,6 +95,7 @@ class McpServerTest {
     private static McpServer server;
     private static Chat chat;
     private static Path imageFile;
+    private static Path alphaFile;
     private static Mood ownMood;
     private static Frame trashedFrame;
     private static final List<String> reported = new CopyOnWriteArrayList<>();
@@ -151,6 +153,19 @@ class McpServerTest {
                 .downloadStatus(GeneratedImage.DownloadStatus.CACHED).imageWidth(2000).imageHeight(1000)
                 .fileSizeBytes(Files.size(imageFile)).mimeType("image/png")
                 .createdAt(LocalDateTime.of(2026, 11, 16, 17, 36, 17)).build());
+
+        /*  A second image of 2048 x 1024 pixels, transparent on its left half  */
+        alphaFile = tempDir.resolve("image-alpha.png");
+        BufferedImage cutOut = new BufferedImage(2048, 1024, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 1024; y++)
+            for (int x = 1024; x < 2048; x++)
+                cutOut.setRGB(x, y, 0xFF336699);
+        ImageIO.write(cutOut, "png", alphaFile.toFile());
+        entry.getImages().add(new GeneratedImage.Builder().id("image-alpha").chatEntryId("entry-1")
+                .localFilePath(alphaFile.toString()).filename("image-alpha.png")
+                .downloadStatus(GeneratedImage.DownloadStatus.CACHED).imageWidth(2048).imageHeight(1024)
+                .fileSizeBytes(Files.size(alphaFile)).mimeType("image/png")
+                .createdAt(LocalDateTime.of(2026, 11, 16, 17, 36, 18)).build());
         chats.addEntry(chat, entry);
 
         /*  A chat with umlauts: an image, a video and an image in the trash  */
@@ -457,6 +472,26 @@ class McpServerTest {
 
         assertTrue(toolError("get_image", "{\"imageId\":\"image-1\",\"size\":\"huge\"}").contains("size"));
         assertTrue(toolError("get_image", "{\"imageId\":\"image-2\"}").contains("image-2"));
+    }
+
+    @Test
+    void getImageKeepsTheTransparencyOfAPreview() throws Exception {
+        JsonNode result = rpc("tools/call", "{\"name\":\"get_image\",\"arguments\":{\"imageId\":\"image-alpha\","
+                + "\"size\":\"preview\"}}").path("result");
+        JsonNode image = result.path("content").get(0);
+        assertEquals("image/png", image.path("mimeType").asText());
+        assertEquals("image/png", result.path("structuredContent").path("mimeType").asText());
+        BufferedImage preview = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder()
+                .decode(image.path("data").asText())));
+        assertEquals(1024, preview.getWidth());
+        assertEquals(512, preview.getHeight());
+        assertTrue(preview.getRGB(100, 256) >>> 24 < 0xFF, Integer.toHexString(preview.getRGB(100, 256)));
+        assertEquals(0xFF, preview.getRGB(900, 256) >>> 24, Integer.toHexString(preview.getRGB(900, 256)));
+
+        JsonNode original = rpc("tools/call", "{\"name\":\"get_image\",\"arguments\":{\"imageId\":"
+                + "\"image-alpha\",\"size\":\"original\"}}").path("result").path("content").get(0);
+        assertEquals("image/png", original.path("mimeType").asText());
+        assertArrayEquals(Files.readAllBytes(alphaFile), Base64.getDecoder().decode(original.path("data").asText()));
     }
 
     @Test
