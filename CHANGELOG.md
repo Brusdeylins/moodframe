@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
 - MCP: the description of `params` tells that `googleSearch`, `imageSearch` and `transparentBackground` are off
   without a value; the choices of the generation panel do not apply to MCP orders
 - MCP: `get_image` returns the preview of a transparent image as PNG with its alpha channel instead of a JPEG on white
+- MCP: `generate` and `preview_generation` no longer take or change the FLUX sliders of the main window (safety
+  tolerance, guidance, steps): a missing value takes the default of the provider, which `get_capabilities` lists, and
+  a safety tolerance lowered by BFL for an MCP order no longer moves the slider
 
 ## 2.1.9 (2026-12-09)
 

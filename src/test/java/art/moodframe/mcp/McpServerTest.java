@@ -135,9 +135,6 @@ class McpServerTest {
         when(config.accounts().isEnabled(ApiProvider.BFL)).thenReturn(true);
         when(config.accounts().hasApiKey(ApiProvider.BFL)).thenReturn(true);
         when(config.accounts().getOpenAiModels()).thenReturn(List.of());
-        when(config.generation().getFlux2SafetyTolerance()).thenReturn(2);
-        when(config.generation().getFlux2FlexGuidance()).thenReturn(5.0);
-        when(config.generation().getFlux2FlexSteps()).thenReturn(50);
 
         /*  A chat with one entry and its image of 2000 x 1000 pixels  */
         imageFile = tempDir.resolve("image-1.png");

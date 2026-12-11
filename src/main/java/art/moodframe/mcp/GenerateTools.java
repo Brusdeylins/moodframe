@@ -75,7 +75,7 @@ class GenerateTools {
     /**
      * Creates the tools.
      *
-     * @param config     the models to choose from and the defaults of their parameters
+     * @param config     the models to choose from
      * @param chats      the chats of the main window
      * @param moods      the moods
      * @param blocks     the text building blocks
@@ -135,9 +135,9 @@ class GenerateTools {
                 + "prompt", MAX_REFERENCES));
         ObjectNode params = McpTools.JSON.createObjectNode().put("type", "object")
                 .put("description", "The parameters of the model as get_capabilities lists them for it; a missing "
-                        + "one takes the default get_capabilities lists for it; googleSearch, imageSearch and "
-                        + "transparentBackground are off without a value, the choices of the generation panel of "
-                        + "MoodFrame do not apply to MCP orders")
+                        + "one takes the default get_capabilities lists for it, which is the default of the provider; "
+                        + "googleSearch, imageSearch and transparentBackground are off without a value; the generation "
+                        + "panel of MoodFrame never applies to MCP orders, for any parameter")
                 .put("additionalProperties", false);
         ObjectNode paramSchemas = params.putObject("properties");
         for (ModelParameter parameter : ModelParameters.all())
@@ -271,7 +271,8 @@ class GenerateTools {
     /*  ===== The order =====  */
 
     /**
-     * Builds the order of the arguments as the main window builds it of its panel.
+     * Builds the order of the arguments as the main window builds it of its panel; a missing parameter takes the
+     * default of the provider, never a choice of the panel.
      *
      * @param arguments the arguments
      * @param chat      the chat that takes the entry, null for a preview
@@ -365,7 +366,7 @@ class GenerateTools {
             params = McpTools.JSON.createObjectNode();
         if (!params.isObject())
             throw new McpTools.ToolException("The argument 'params' must be an object, see get_capabilities");
-        ObjectNode allowed = LibraryTools.parameters(config, model);
+        ObjectNode allowed = LibraryTools.parameters(model);
         for (Iterator<String> names = params.fieldNames(); names.hasNext(); ) {
             String name = names.next();
             if (!allowed.has(name))
@@ -389,18 +390,18 @@ class GenerateTools {
         if (Boolean.TRUE.equals(imageSearch) && !Boolean.TRUE.equals(googleSearch))
             throw new McpTools.ToolException("The parameter '" + ModelParameters.IMAGE_SEARCH.name() + "' needs '"
                     + ModelParameters.GOOGLE_SEARCH.name() + "': true");
-        int tolerance = safety != null ? safety.intValue() : config.generation().getFlux2SafetyTolerance();
-        return new GenerationOrder.Parameters(seed != null ? seed.longValue() : null, tolerance,
-                safety != null ? safety.intValue() : null, upsampling != null && upsampling, thinkingLevel,
-                googleSearch, guidance != null ? guidance.doubleValue() : null,
-                steps != null ? steps.intValue() : null, videoSeconds != null ? videoSeconds.intValue() : null,
-                imageSearch, transparent);
+        int tolerance = safety != null ? safety.intValue()
+                : ((Number) ModelParameters.SAFETY_TOLERANCE.defaultValue()).intValue();
+        return new GenerationOrder.Parameters(seed != null ? seed.longValue() : null, tolerance, tolerance,
+                upsampling != null && upsampling, thinkingLevel, googleSearch,
+                guidance != null ? guidance.doubleValue() : null, steps != null ? steps.intValue() : null,
+                videoSeconds != null ? videoSeconds.intValue() : null, imageSearch, transparent);
     }
 
-    /*  the value of a parameter the model takes, the default of the settings or the provider without one  */
-    private Number valueOrDefault(JsonNode params, ModelParameter parameter) throws McpTools.ToolException {
+    /*  the value of a parameter the model takes, the default of the provider without one  */
+    private static Number valueOrDefault(JsonNode params, ModelParameter parameter) throws McpTools.ToolException {
         Object value = value(params, parameter);
-        return (Number) (value != null || parameter == null ? value : LibraryTools.defaultOf(config, parameter));
+        return (Number) (value != null || parameter == null ? value : LibraryTools.defaultOf(parameter));
     }
 
     /*  the value of a parameter, checked against its description; null if it is missing or the model takes none  */

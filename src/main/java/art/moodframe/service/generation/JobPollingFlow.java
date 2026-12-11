@@ -89,8 +89,8 @@ public class JobPollingFlow {
     }
 
     /**
-     * Sets the callback for a FLUX.2 safety tolerance lowered to the maximum the account allows.
-     * It is called on a worker thread.
+     * Sets the callback for a FLUX.2 safety tolerance lowered to the maximum the account allows, for an order of the
+     * send button only. It is called on a worker thread.
      *
      * @param callback receives the lowered safety tolerance
      */
@@ -158,15 +158,17 @@ public class JobPollingFlow {
             provider.submitGenerationRequest(imageRequest)
                 .exceptionallyCompose((throwable) -> {
                     /*  An account without approval for the safety tolerance gets one retry with its approved
-                        maximum, which also becomes the value of the FLUX.2 slider  */
+                        maximum, which becomes the value of the FLUX.2 slider for an order of the send button only  */
                     Integer approved = provider.approvedSafetyTolerance(throwable);
                     if (approved == null)
                         return CompletableFuture.failedFuture(throwable);
                     logger.info("Safety tolerance {} not approved for the {} account, retrying with {}",
                         imageRequest.getSafetyTolerance(), provider.getProvider().getDisplayName(), approved);
                     imageRequest.setSafetyTolerance(approved);
-                    config.setFlux2SafetyTolerance(approved);
-                    onSafetyToleranceLowered.accept(approved);
+                    if (chatEntry.getSource() == ChatEntry.Source.UI) {
+                        config.setFlux2SafetyTolerance(approved);
+                        onSafetyToleranceLowered.accept(approved);
+                    }
                     return provider.submitGenerationRequest(imageRequest);
                 })
                 .orTimeout(SUBMIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)

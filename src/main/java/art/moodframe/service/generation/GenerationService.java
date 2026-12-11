@@ -12,6 +12,7 @@ import art.moodframe.model.GenerationModel;
 import art.moodframe.model.ImageDimensions;
 import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.model.ModelFamilies;
+import art.moodframe.model.ModelParameters;
 import art.moodframe.model.SavedImage;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.chat.ModelLock;
@@ -536,9 +537,10 @@ public class GenerationService {
             request.setAspectRatio("1:1");
         }
 
-        /*  What the model of the provider takes: resolution tier, references, search, thinking, FLUX, video  */
+        /*  What the model of the provider takes: resolution tier, references, search, thinking, FLUX, video; without
+            a FLUX safety tolerance the default of the provider, never the slider of the panel  */
         int fluxSafetyTolerance = parameters.flux2SafetyTolerance() != null ? parameters.flux2SafetyTolerance()
-                : config.getFlux2SafetyTolerance();
+                : ((Number) ModelParameters.SAFETY_TOLERANCE.defaultValue()).intValue();
         /*  "Cut out" asks for a transparent background, "Upscale" for the upscale task, whose transparency its source
             decides (see submit)  */
         EntryAction action = order.action();

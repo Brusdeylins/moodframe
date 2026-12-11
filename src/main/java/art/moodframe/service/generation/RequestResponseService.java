@@ -53,8 +53,8 @@ public interface RequestResponseService {
      *
      * <p>A provider rejects a safety tolerance the account is not approved for (see
      * {@link art.moodframe.service.provider.ImageProvider#approvedSafetyTolerance}); the request is then repeated once
-     * with the approved maximum, which is also stored as the new FLUX.2 safety tolerance. The callback is
-     * invoked on a worker thread.</p>
+     * with the approved maximum. Only for an order of the send button (UI orders), it is also stored as the new
+     * FLUX.2 safety tolerance and the callback is invoked, on a worker thread.</p>
      *
      * @param callback the callback to invoke with the lowered safety tolerance
      */

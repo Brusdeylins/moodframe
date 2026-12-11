@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * The parameters the models take besides prompt, target and reference images, as the main window offers them: the
  * one table the MCP schema ({@code get_capabilities}), the MCP validation ({@code generate}), the providers and the
- * main window share. A default here is the one of the provider; the settings may hold another (safety tolerance,
- * guidance and steps), which the callers take instead.
+ * main window share. A default here is the one of the provider, which an MCP order takes for a missing parameter;
+ * the main window starts its sliders with the values it saved last instead.
  *
  * @since 2.1.3
  */

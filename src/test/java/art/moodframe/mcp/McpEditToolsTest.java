@@ -146,9 +146,6 @@ class McpEditToolsTest {
         when(config.accounts().isEnabled(ApiProvider.BFL)).thenReturn(true);
         when(config.accounts().hasApiKey(ApiProvider.BFL)).thenReturn(true);
         when(config.accounts().getOpenAiModels()).thenReturn(List.of());
-        when(config.generation().getFlux2SafetyTolerance()).thenReturn(2);
-        when(config.generation().getFlux2FlexGuidance()).thenReturn(5.0);
-        when(config.generation().getFlux2FlexSteps()).thenReturn(50);
 
         provider = new Provider(repository);
         GenerationService generation = new GenerationService(config, chats, moods, provider,
@@ -785,5 +782,87 @@ class McpEditToolsTest {
                 .contains("The argument 'safetyTolerance' must be an integer from 0 to 5"));
         assertTrue(error("preview_generation", flex + "{\"seed\":1.5}}")
                 .contains("The parameter 'seed' must be an integer"));
+    }
+
+    /*  an own set of tools on the configuration; the library and the provider are those of the other tests  */
+    private static McpTools tools(ApplicationConfig config) {
+        return McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, new TrashCenter(),
+                new LibraryEvents(), new GenerationService(config, chats, moods, provider,
+                        MockProviders.preparing(config), Runnable::run), new MoodAnalysisService(null, null, config));
+    }
+
+    /*  the result of a call of own tools, which must succeed  */
+    private static JsonNode call(McpTools own, String tool, String arguments) throws Exception {
+        ObjectNode response = own.call(tool, JSON.readTree(arguments));
+        assertFalse(response.path("isError").asBoolean(), () -> tool + " failed: " + response);
+        return response.path("structuredContent");
+    }
+
+    /*  the parameters get_capabilities lists for a model  */
+    private static JsonNode parametersOf(JsonNode capabilities, GenerationModel model) {
+        for (JsonNode listed : capabilities.path("models"))
+            if (listed.path("id").asText().equals(model.name()))
+                return listed.path("parameters");
+        throw new AssertionError(model.name() + " is not listed: " + capabilities);
+    }
+
+    @Test
+    void mcpOrdersTakeTheDefaultsOfTheProviderWhateverTheSlidersOfThePanel() throws Exception {
+
+        /*  The sliders of the panel stand far from the defaults of the provider  */
+        ApplicationConfig config = ConfigMocks.config();
+        when(config.paths()).thenReturn(art.moodframe.config.LibraryPaths.under(tempDir));
+        when(config.accounts().isEnabled(ApiProvider.BFL)).thenReturn(true);
+        when(config.accounts().hasApiKey(ApiProvider.BFL)).thenReturn(true);
+        when(config.accounts().getOpenAiModels()).thenReturn(List.of());
+        when(config.generation().getFlux2SafetyTolerance()).thenReturn(5);
+        when(config.generation().getFlux2FlexGuidance()).thenReturn(9.0);
+        when(config.generation().getFlux2FlexSteps()).thenReturn(10);
+        McpTools own = tools(config);
+
+        /*  get_capabilities lists the defaults of the BFL API reference  */
+        JsonNode capabilities = call(own, "get_capabilities", "{}");
+        JsonNode flex = parametersOf(capabilities, GenerationModel.FLUX2_FLEX);
+        assertEquals(2, flex.path("safetyTolerance").path("default").asInt());
+        assertEquals(5.0, flex.path("guidance").path("default").asDouble());
+        assertEquals(50, flex.path("steps").path("default").asInt());
+        assertEquals(2, parametersOf(capabilities, GenerationModel.FLUX2_PRO).path("safetyTolerance").path("default")
+                .asInt());
+
+        /*  generate without params sends exactly these  */
+        String chatId = call("create_chat", "{\"name\":\"Provider Defaults\"}").path("id").asText();
+        for (GenerationModel model : List.of(GenerationModel.FLUX2_FLEX, GenerationModel.FLUX2_PRO)) {
+            call(own, "generate", "{\"chatId\":\"" + chatId + "\",\"prompt\":\"a lighthouse\",\"model\":\""
+                    + model.name() + "\",\"wait\":10}");
+            ImageGenerationRequest request = provider.sent.get(provider.sent.size() - 1);
+            assertEquals(2, request.getSafetyTolerance(), model.name());
+            assertEquals(model == GenerationModel.FLUX2_FLEX ? 5.0 : null, request.getGuidance(), model.name());
+            assertEquals(model == GenerationModel.FLUX2_FLEX ? 50 : null, request.getSteps(), model.name());
+        }
+    }
+
+    @Test
+    void mcpOrdersChangeNoConfigurationValue() throws Exception {
+        ApplicationConfig config = ConfigMocks.withBflAndGemini();
+        config.setFlux2SafetyTolerance(5);
+        config.generation().setFlux2FlexGuidance(9.0);
+        config.generation().setFlux2FlexSteps(10);
+        config.flushConfiguration();
+        String before = Files.readString(config.paths().configFile());
+        McpTools own = tools(config);
+
+        String chatId = call("create_chat", "{\"name\":\"Untouched Settings\"}").path("id").asText();
+        for (GenerationModel model : List.of(GenerationModel.FLUX2_FLEX, GenerationModel.NANO_BANANA3_1K)) {
+            String order = "\"prompt\":\"a lighthouse\",\"model\":\"" + model.name() + "\"";
+            call(own, "preview_generation", "{" + order + "}");
+            assertEquals("COMPLETED", call(own, "generate", "{\"chatId\":\"" + chatId + "\"," + order
+                    + ",\"wait\":10}").path("status").asText(), model.name());
+        }
+
+        config.flushConfiguration();
+        assertEquals(before, Files.readString(config.paths().configFile()));
+        assertEquals(5, config.getFlux2SafetyTolerance());
+        assertEquals(9.0, config.generation().getFlux2FlexGuidance());
+        assertEquals(10, config.generation().getFlux2FlexSteps());
     }
 }

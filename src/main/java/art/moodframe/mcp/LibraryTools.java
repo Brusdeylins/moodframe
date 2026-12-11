@@ -145,7 +145,7 @@ class LibraryTools {
             else
                 node.putNull("cost");
             node.put("maxPromptLength", providers.promptLimit(id));
-            node.set("parameters", parameters(config, model));
+            node.set("parameters", parameters(model));
         }
         result.set("camera", camera());
         return new McpTools.Result(result);
@@ -153,34 +153,25 @@ class LibraryTools {
 
     /**
      * The parameters a model takes besides prompt, target and images, as the main window offers them: the JSON
-     * schemas of its {@link ModelParameters}, with the defaults of the settings.
+     * schemas of its {@link ModelParameters}, with the defaults of the provider.
      *
-     * @param config the defaults of the parameters
-     * @param model  the model
+     * @param model the model
      * @return the JSON schemas of the parameters by name
      */
-    static ObjectNode parameters(ApplicationConfig config, GenerationModel model) {
+    static ObjectNode parameters(GenerationModel model) {
         ObjectNode parameters = McpTools.JSON.createObjectNode();
         for (ModelParameter parameter : model.parameters())
-            parameters.set(parameter.name(), schema(parameter, defaultOf(config, parameter)));
+            parameters.set(parameter.name(), schema(parameter, defaultOf(parameter)));
         return parameters;
     }
 
     /**
-     * The default of a parameter: that of the settings for the safety tolerance, guidance and steps, else that of the
-     * provider.
+     * The default of a parameter for MCP orders: that of the provider, never a setting or a slider of the panel.
      *
-     * @param config the settings
      * @param parameter the parameter
      * @return the default, null for none
      */
-    static Object defaultOf(ApplicationConfig config, ModelParameter parameter) {
-        if (parameter == ModelParameters.SAFETY_TOLERANCE)
-            return config.generation().getFlux2SafetyTolerance();
-        if (parameter == ModelParameters.GUIDANCE)
-            return config.generation().getFlux2FlexGuidance();
-        if (parameter == ModelParameters.STEPS)
-            return config.generation().getFlux2FlexSteps();
+    static Object defaultOf(ModelParameter parameter) {
         return parameter.defaultValue();
     }
 

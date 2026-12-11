@@ -540,9 +540,10 @@ that answers with the image goes through `SynchronousImageFlow`, which adds the 
 price per image (`extraCosts`, Gemini: Google Search and thinking tokens); a video model through `VideoFlow`. A
 provider with seeds (`usesSeeds()`) gets random ones from `service.generation.Seeds`, the images of one without seeds
 store none. Remaining assumptions of the polled flow: the statuses `pollJob` answers are those of BFL (named in its
-Javadoc), a 404 means "not visible yet", and an approved safety tolerance is stored as the FLUX.2 setting. A model id
-that is neither a constant nor served by a provider goes to BFL (`ProviderRegistry.providerOf`), whose former FLUX
-models are no constants any more. The prompt limit of a model comes from its provider (`ProviderRegistry.promptLimit`),
+Javadoc), a 404 means "not visible yet", and an approved safety tolerance is stored as the FLUX.2 setting, for an
+order of the send button only (an MCP order neither reads nor changes the generation panel). A model id that is
+neither a constant nor served by a provider goes to BFL (`ProviderRegistry.providerOf`), whose former FLUX models are
+no constants any more. The prompt limit of a model comes from its provider (`ProviderRegistry.promptLimit`),
 for the generation and the MCP tools alike. The parameters of the models (name, kind, limits, default, slider step)
 are one table, `model.ModelParameters`, which the MCP schema, the MCP validation and the providers read. A request is
 checked before it is sent by the provider of its model (`ImageProvider.checkRequest`, in the dispatch and in the BFL

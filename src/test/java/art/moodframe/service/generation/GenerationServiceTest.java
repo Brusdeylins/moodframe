@@ -99,7 +99,6 @@ class GenerationServiceTest {
         when(config.accounts().hasApiKey(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
         when(config.accounts().hasApiKey(ApiProvider.OPENAI)).thenReturn(true);
         when(config.getOpenAiModels()).thenReturn(List.of("gpt-image-1", "qwen-image-2.1"));
-        when(config.getFlux2SafetyTolerance()).thenReturn(2);
         when(requests.submitImageGeneration(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
     }
 

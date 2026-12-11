@@ -93,7 +93,7 @@ public record GenerationOrder(Chat chat, String prompt, PromptComposer.Selection
      *
      * @param seed the seed, null for a random one
      * @param safetyTolerance the safety tolerance of the models before FLUX.2, kept in the entry
-     * @param flux2SafetyTolerance the safety tolerance of FLUX.2 and FLUX 3, null for the configured one
+     * @param flux2SafetyTolerance the safety tolerance of FLUX.2 and FLUX 3, null for the default of the provider
      * @param promptUpsampling whether BFL enhances the prompt
      * @param thinkingLevel the thinking level of Nano Banana 3 (minimal, medium or high), null for the API default
      * @param googleSearch whether Gemini grounds the image in a Google Search

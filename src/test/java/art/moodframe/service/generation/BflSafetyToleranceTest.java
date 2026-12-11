@@ -34,15 +34,19 @@ class BflSafetyToleranceTest {
     private static final String NOT_APPROVED = "{\"detail\":{\"code\":\"safety_tolerance_not_approved\","
             + "\"requested_safety_tolerance\":5,\"maximum_approved_safety_tolerance\":4}}";
 
+    /*  the same with the approved maximum 1  */
+    private static final String APPROVED_ONE = NOT_APPROVED.replace(":4}", ":1}");
+
     /*  as from the HTTP client: the error arrives wrapped in a CompletionException  */
     private static CompletableFuture<GenerationJobInfo> rejected(String body) {
         return CompletableFuture.<GenerationJobInfo>failedFuture(
                 new BflApiException(422, "HTTP 422", body)).thenApply((info) -> info);
     }
 
-    /*  submits one FLUX.2 image with safety tolerance 5, every submission is answered with the given body  */
-    private static void submit(String body, ApplicationConfig config, ChatEntryTracker tracker,
-            List<Integer> sent, List<Integer> lowered) {
+    /*  submits one FLUX.2 image with safety tolerance 5 for an entry of the source, every submission is answered
+        with the given body  */
+    private static void submit(String body, ChatEntry.Source source, ApplicationConfig config,
+            ChatEntryTracker tracker, List<Integer> sent, List<Integer> lowered) {
         BflApiService api = mock(BflApiService.class, CALLS_REAL_METHODS);
         doAnswer((invocation) -> {
             sent.add(invocation.<ImageGenerationRequest>getArgument(0).getSafetyTolerance());
@@ -53,7 +57,7 @@ class BflSafetyToleranceTest {
         flow.setOnSafetyToleranceLowered(lowered::add);
         ImageGenerationRequest request = new ImageGenerationRequest("an apple", "flux.2-pro");
         request.setSafetyTolerance(5);
-        flow.submit(api, request, mock(ChatEntry.class), 0);
+        flow.submit(api, request, new ChatEntry.Builder().userPrompt("an apple").source(source).build(), 0);
     }
 
     @Test
@@ -62,7 +66,7 @@ class BflSafetyToleranceTest {
         ChatEntryTracker tracker = mock(ChatEntryTracker.class);
         List<Integer> sent = new CopyOnWriteArrayList<>();
         List<Integer> lowered = new CopyOnWriteArrayList<>();
-        submit(NOT_APPROVED, config, tracker, sent, lowered);
+        submit(NOT_APPROVED, ChatEntry.Source.UI, config, tracker, sent, lowered);
 
         /*  the retry is rejected, too: no second retry, the image fails  */
         verify(tracker, timeout(5000)).failImage(any(), eq(0), anyString());
@@ -78,12 +82,42 @@ class BflSafetyToleranceTest {
         List<Integer> sent = new CopyOnWriteArrayList<>();
         List<Integer> lowered = new CopyOnWriteArrayList<>();
         submit("{\"detail\":{\"code\":\"safety_tolerance_not_approved\",\"requested_safety_tolerance\":5}}",
-                config, tracker, sent, lowered);
+                ChatEntry.Source.UI, config, tracker, sent, lowered);
 
         verify(tracker, timeout(5000)).failImage(any(), eq(0), anyString());
         assertEquals(List.of(5), sent);
         assertEquals(List.of(), lowered);
         verify(config, never()).setFlux2SafetyTolerance(anyInt());
+    }
+
+    @Test
+    void storesTheApprovedMaximumForAnOrderOfTheSendButton() throws Exception {
+        ApplicationConfig config = ConfigMocks.fresh();
+        config.setFlux2SafetyTolerance(5);
+        ChatEntryTracker tracker = mock(ChatEntryTracker.class);
+        List<Integer> sent = new CopyOnWriteArrayList<>();
+        List<Integer> lowered = new CopyOnWriteArrayList<>();
+        submit(APPROVED_ONE, ChatEntry.Source.UI, config, tracker, sent, lowered);
+
+        verify(tracker, timeout(5000)).failImage(any(), eq(0), anyString());
+        assertEquals(List.of(5, 1), sent);
+        assertEquals(1, config.getFlux2SafetyTolerance());
+        assertEquals(List.of(1), lowered);
+    }
+
+    @Test
+    void retriesAnMcpOrderWithoutTouchingTheSlider() throws Exception {
+        ApplicationConfig config = ConfigMocks.fresh();
+        config.setFlux2SafetyTolerance(5);
+        ChatEntryTracker tracker = mock(ChatEntryTracker.class);
+        List<Integer> sent = new CopyOnWriteArrayList<>();
+        List<Integer> lowered = new CopyOnWriteArrayList<>();
+        submit(APPROVED_ONE, ChatEntry.Source.MCP, config, tracker, sent, lowered);
+
+        verify(tracker, timeout(5000)).failImage(any(), eq(0), anyString());
+        assertEquals(List.of(5, 1), sent);
+        assertEquals(5, config.getFlux2SafetyTolerance());
+        assertEquals(List.of(), lowered);
     }
 
     @Test

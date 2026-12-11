@@ -1,7 +1,5 @@
 package art.moodframe.mcp;
 
-import art.moodframe.config.ApplicationConfig;
-import art.moodframe.config.ConfigMocks;
 import art.moodframe.model.GenerationModel;
 import art.moodframe.model.ImageGenerationRequest;
 import art.moodframe.model.ModelParameter;
@@ -20,21 +18,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
 
 /**
  * The parameters of a model come from one table ({@link ModelParameters}): the MCP schema of get_capabilities, the
  * validation of generate (see McpEditToolsTest) and the preparation of the request by the provider follow it.
  */
 class ModelParameterSchemaTest {
-
-    private static ApplicationConfig config() {
-        ApplicationConfig config = ConfigMocks.config();
-        when(config.generation().getFlux2SafetyTolerance()).thenReturn(2);
-        when(config.generation().getFlux2FlexGuidance()).thenReturn(5.0);
-        when(config.generation().getFlux2FlexSteps()).thenReturn(50);
-        return config;
-    }
 
     private static List<String> names(JsonNode node) {
         List<String> names = new ArrayList<>();
@@ -44,9 +33,8 @@ class ModelParameterSchemaTest {
 
     @Test
     void theSchemaOfEveryModelListsTheParametersOfTheTableWithTheirLimits() {
-        ApplicationConfig config = config();
         for (GenerationModel model : GenerationModel.values()) {
-            ObjectNode schema = LibraryTools.parameters(config, model);
+            ObjectNode schema = LibraryTools.parameters(model);
             assertEquals(model.parameters().stream().map(ModelParameter::name).toList(), names(schema),
                     model.name());
             for (ModelParameter parameter : model.parameters()) {
@@ -68,22 +56,22 @@ class ModelParameterSchemaTest {
                 + "\"promptUpsampling\":{\"type\":\"boolean\",\"description\":\"BFL enhances the prompt\"},"
                 + "\"guidance\":{\"type\":\"number\",\"minimum\":1.5,\"maximum\":10.0,\"default\":5.0},"
                 + "\"steps\":{\"type\":\"integer\",\"description\":\"Inference steps\",\"minimum\":1,\"maximum\":50,"
-                + "\"default\":50}}", LibraryTools.parameters(config(), GenerationModel.FLUX2_FLEX).toString());
+                + "\"default\":50}}", LibraryTools.parameters(GenerationModel.FLUX2_FLEX).toString());
         assertEquals("{\"videoSeconds\":{\"type\":\"integer\",\"default\":8,\"enum\":[3,4,5,6,7,8,9,10]}}",
-                LibraryTools.parameters(config(), GenerationModel.OMNI_720P).toString());
+                LibraryTools.parameters(GenerationModel.OMNI_720P).toString());
         assertEquals("{\"thinkingLevel\":{\"type\":\"string\",\"description\":\"Thinking before the image\","
                 + "\"default\":\"medium\",\"enum\":[\"minimal\",\"medium\",\"high\"]},\"googleSearch\":"
                 + "{\"type\":\"boolean\",\"description\":"
                 + "\"Grounds the image in a Google Search\"}}",
-                LibraryTools.parameters(config(), GenerationModel.NANO_BANANA2_1K).toString());
+                LibraryTools.parameters(GenerationModel.NANO_BANANA2_1K).toString());
     }
 
     @Test
     void nanoBanana3TakesTheImageSearchAndTheTransparentBackground() throws Exception {
-        String schema = LibraryTools.parameters(config(), GenerationModel.NANO_BANANA3_2K).toString();
+        String schema = LibraryTools.parameters(GenerationModel.NANO_BANANA3_2K).toString();
         assertTrue(schema.contains("\"imageSearch\":{\"type\":\"boolean\""), schema);
         assertTrue(schema.contains("\"transparentBackground\":{\"type\":\"boolean\""), schema);
-        assertFalse(LibraryTools.parameters(config(), GenerationModel.GEMINI_PRO_2K).toString()
+        assertFalse(LibraryTools.parameters(GenerationModel.GEMINI_PRO_2K).toString()
                 .contains("transparentBackground"));
     }
 
