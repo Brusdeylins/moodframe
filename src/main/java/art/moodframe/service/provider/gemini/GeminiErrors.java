@@ -8,6 +8,8 @@ import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Locale;
+
 /**
  * Maps the error answers of the Gemini API to an {@link ApiHttpException} with its status and a message for the user
  * from the i18n resources, the one place for all Gemini calls: image, Omni video, video analysis and the chat.
@@ -71,7 +73,11 @@ final class GeminiErrors {
         if (status == 400) {
             if (text.contains("prompt"))
                 return ApiHttpException.localized(status, "gemini.error.invalid.prompt");
-            if (text.contains("image"))
+
+            /*  Only a text about the input image itself, else the reason of Gemini (like an unsupported parameter)  */
+            String lower = text.toLowerCase(Locale.ROOT);
+            if (lower.contains("invalid image") || lower.contains("input image") || lower.contains("unable to process")
+                    || lower.contains("image is not valid"))
                 return ApiHttpException.localized(status, "gemini.error.invalid.image");
             return message != null
                     ? ApiHttpException.localized(status, "gemini.error.invalid.request", shortMessage(message))

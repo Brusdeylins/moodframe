@@ -544,6 +544,26 @@ class GenerationServiceTest {
     }
 
     @Test
+    void anUpscaleSendsNoTransparentBackgroundButItsEntryKeepsTheTransparencyOfItsSource() throws Exception {
+        ThumbnailManager thumbnails = mock(ThumbnailManager.class);
+        when(thumbnails.isTransparent("source.png")).thenReturn(true, false);
+        GenerationService checking = new GenerationService(config, chats, null, requests,
+                MockProviders.preparing(config), thumbnails, Runnable::run);
+
+        GenerationService.Submission transparent = checking.submit(action(EntryAction.Kind.UPSCALE, "4K"));
+        assertDoesNotThrow(() -> transparent.submitted().get(10, TimeUnit.SECONDS));
+        GenerationService.Submission opaque = checking.submit(action(EntryAction.Kind.UPSCALE, "4K"));
+        assertDoesNotThrow(() -> opaque.submitted().get(10, TimeUnit.SECONDS));
+
+        List<ImageGenerationRequest> upscales = sent();
+        assertEquals("UPSCALE", upscales.get(0).getTask());
+        assertNotEquals(Boolean.TRUE, upscales.get(0).getTransparentBackground(), "Gemini refuses it for an upscale");
+        assertNotEquals(Boolean.TRUE, upscales.get(1).getTransparentBackground());
+        assertEquals(Boolean.TRUE, transparent.entry().getTransparentBackground(), "the transparent source");
+        assertEquals(Boolean.FALSE, opaque.entry().getTransparentBackground(), "the opaque source");
+    }
+
+    @Test
     void anUpscaleWhoseCheckIsRejectedFailsAndIsMarkedFailedOnce() {
         java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
         GenerationService closing = new GenerationService(config, chats, null, requests,

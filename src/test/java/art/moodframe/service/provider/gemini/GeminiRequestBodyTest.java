@@ -111,6 +111,7 @@ class GeminiRequestBodyTest {
         request.setAspectRatio("16:9");
         request.setThinkingMode("high");
         request.setEnableGoogleSearch(true);
+        request.setTransparentBackground(true);
         request.setInputImages(List.of("iVBORw0KGgoAAAANSUhEUg"));
 
         JSONObject body = (JSONObject) build.invoke(service, request);
@@ -118,6 +119,7 @@ class GeminiRequestBodyTest {
         assertEquals("UPSCALE", imageConfig.getString("task"));
         assertEquals("4K", imageConfig.getString("imageSize"));
         assertFalse(imageConfig.has("aspectRatio"));
+        assertFalse(imageConfig.has("background"), "refused with HTTP 400, the alpha channel is kept without");
         assertFalse(body.getJSONObject("generationConfig").has("thinkingConfig"));
         assertFalse(body.has("tools"));
         JSONArray parts = body.getJSONArray("contents").getJSONObject(0).getJSONArray("parts");

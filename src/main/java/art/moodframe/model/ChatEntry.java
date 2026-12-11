@@ -502,7 +502,10 @@ public class ChatEntry {
         this.imageSearch = imageSearch;
     }
 
-    /** Whether the order asked for a transparent background, null if it sent no value. */
+    /**
+     * Whether the order asked for a transparent background, null if it sent no value; for "Upscale" the transparency
+     * of its source, which the result keeps.
+     */
     public Boolean getTransparentBackground() {
         return transparentBackground;
     }

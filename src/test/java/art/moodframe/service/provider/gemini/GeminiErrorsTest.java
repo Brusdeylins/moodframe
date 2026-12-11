@@ -45,4 +45,15 @@ class GeminiErrorsTest {
         assertEquals("Gemini API server error. Please try again later.",
                 GeminiErrors.http(503, "Service Unavailable", GeminiErrors.Call.IMAGE).getMessage(Locale.ENGLISH));
     }
+
+    @Test
+    void geminiShowsItsReasonUnlessTheInputImageItselfIsRefused() {
+        assertEquals("Invalid request: Transparent image generation is not supported by this model",
+                GeminiErrors.http(400, error("Transparent image generation is not supported by this model."),
+                        GeminiErrors.Call.IMAGE).getMessage(Locale.ENGLISH));
+        assertEquals("Invalid image. Please use another image.", GeminiErrors.http(400,
+                error("Invalid image"), GeminiErrors.Call.IMAGE).getMessage(Locale.ENGLISH));
+        assertEquals("Invalid image. Please use another image.", GeminiErrors.http(400,
+                error("Unable to process input image"), GeminiErrors.Call.IMAGE).getMessage(Locale.ENGLISH));
+    }
 }

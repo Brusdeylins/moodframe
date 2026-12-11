@@ -151,8 +151,8 @@ public final class EntryActions {
     /**
      * Builds the order of an action: the fixed prompt, Nano Banana 3 at the target resolution, the aspect ratio of
      * the source and the source as reference image; no thinking level (the API default), as for any order with an
-     * attached image. "Cut out" gets a transparent background, "Upscale" the one of its source, which the
-     * {@link GenerationService} reads.
+     * attached image. "Cut out" gets a transparent background, "Upscale" none: its result keeps the transparency of
+     * its source, which the {@link GenerationService} reads for the entry.
      *
      * @param chat      the chat of the source, which takes the new entry
      * @param kind      the action

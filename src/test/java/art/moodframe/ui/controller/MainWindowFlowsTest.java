@@ -1246,13 +1246,15 @@ class MainWindowFlowsTest {
     }
 
     /**
-     * "Upscale" of the full view keeps the transparency of an image with transparent pixels, as "Cut out" orders it;
-     * an opaque image, also an RGBA PNG whose every alpha is 0xFF, is ordered without.
+     * "Upscale" of the full view sends no transparent background, which Gemini refuses for it; its entry keeps the
+     * transparency of an image with transparent pixels, which the result keeps, an opaque image, also an RGBA PNG
+     * whose every alpha is 0xFF, none.
      */
     @Test
     void anUpscaleOfATransparentImageKeepsItsTransparency() throws Exception {
         Chat chat = createChat("Upscales");
         open(chat);
+        int before = onFx(() -> chat.getEntries().size());
         Path folder = Files.createDirectories(config.paths().images());
         String transparent = writePng(folder.resolve("transparent.png"), true);
         String opaque = writePng(folder.resolve("opaque.png"), false);
@@ -1271,15 +1273,19 @@ class MainWindowFlowsTest {
         onFxThread(() -> controller.orderImageAction(chat, EntryAction.Kind.UPSCALE, "2K", opaque));
         waitUntil("the upscale of the opaque image is sent", () -> requests.size() == 2);
         assertEquals("UPSCALE", requests.get(0).getTask());
-        assertEquals(Boolean.TRUE, requests.get(0).getTransparentBackground(), "the transparent image");
+        assertNotEquals(Boolean.TRUE, requests.get(0).getTransparentBackground(), "the transparent image");
         assertEquals("UPSCALE", requests.get(1).getTask());
         assertNotEquals(Boolean.TRUE, requests.get(1).getTransparentBackground(), "the opaque RGBA image");
+        waitUntil("both upscales are in the chat", () -> chat.getEntries().size() == before + 2);
+        List<ChatEntry> entries = onFx(() -> List.copyOf(chat.getEntries()));
+        assertEquals(Boolean.TRUE, entries.get(before).getTransparentBackground(), "the transparent entry");
+        assertEquals(Boolean.FALSE, entries.get(before + 1).getTransparentBackground(), "the opaque entry");
     }
 
     /**
      * "Reuse" of an upscale keeps the transparency of its source as the full view does, whatever the switch
-     * "Transparent background" shows: a transparent source sent with the switch off is ordered with it, an opaque
-     * source sent with the switch on without, as the CHANGELOG promises.
+     * "Transparent background" shows: no request sends it, the entry of a transparent source sent with the switch off
+     * keeps it, the one of an opaque source sent with the switch on not.
      */
     @Test
     void reusingAnUpscaleKeepsTheTransparencyOfItsSourceOnly() throws Exception {
@@ -1308,11 +1314,11 @@ class MainWindowFlowsTest {
             reuseAndAttach(actionEntry(action, null), 1);
             onFxThread(() -> features.setTransparentBackground(switchedOn));
             assertEquals(action, onFx(() -> controller.generationPanel().actionToSend(upscale)), source);
-            send(chat, upscale);
+            assertEquals(Boolean.valueOf(!switchedOn), send(chat, upscale).getTransparentBackground(), source);
         }
         assertEquals(2, requests.size());
         assertEquals("UPSCALE", requests.get(0).getTask());
-        assertEquals(Boolean.TRUE, requests.get(0).getTransparentBackground(), "the transparent source, switch off");
+        assertNotEquals(Boolean.TRUE, requests.get(0).getTransparentBackground(), "the transparent source, switch off");
         assertEquals("UPSCALE", requests.get(1).getTask());
         assertNotEquals(Boolean.TRUE, requests.get(1).getTransparentBackground(), "the opaque source, switch on");
     }

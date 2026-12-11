@@ -203,8 +203,9 @@ final class GeminiImageClient {
         if (takesImageSize)
             imageConfig.put("imageSize", request.getImageSize() != null ? request.getImageSize() : "1K");
 
-        /*  Nano Banana 3: a PNG with alpha channel, and the upscale of the reference image to the image size  */
-        if (requestedModel != null && requestedModel.supportsTransparentBackground()
+        /*  Nano Banana 3: a PNG with alpha channel, and the upscale of the reference image to the image size, which
+            refuses the background with HTTP 400 but keeps the alpha channel of the image by itself  */
+        if (!upscale && requestedModel != null && requestedModel.supportsTransparentBackground()
                 && Boolean.TRUE.equals(request.getTransparentBackground()))
             imageConfig.put("background", "TRANSPARENT");
         if (upscale && requestedModel != null && requestedModel.supportsUpscale())

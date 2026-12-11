@@ -737,9 +737,9 @@ public class MainWindowController implements I18nChangeListener {
 
     /**
      * Orders "Cut out" or "Upscale" of an image of the full view: Nano Banana 3 with the image as reference image, a
-     * new entry in the chat of the image, with a transparent background for "Cut out" and for "Upscale" of a really
-     * transparent image (see {@link GenerationService#submit}). The image is read and encoded off the JavaFX thread
-     * as for the MCP tools ({@link EntryActions#prepare}), the order placed on it.
+     * new entry in the chat of the image, with a transparent background for "Cut out"; "Upscale" keeps the one of a
+     * really transparent image without (see {@link GenerationService#submit}). The image is read and encoded off the
+     * JavaFX thread as for the MCP tools ({@link EntryActions#prepare}), the order placed on it.
      *
      * @param chat      the chat of the image
      * @param kind      the action

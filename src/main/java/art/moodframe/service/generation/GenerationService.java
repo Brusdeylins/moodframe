@@ -416,8 +416,8 @@ public class GenerationService {
         double totalCost = quote(model, order).total();
 
         /*  The Gemini parameters the order sends, as the entry keeps them: "Cut out" a transparent background,
-            "Upscale" no search, an order with a reference image no thinking level (as the request), and the
-            transparency of its source once read (see below)  */
+            "Upscale" no search, an order with a reference image no thinking level (as the request); "Upscale" the
+            transparency of its source once read, which its result keeps (see below)  */
         EntryAction action = order.action();
         boolean upscale = action != null && action.kind() == EntryAction.Kind.UPSCALE;
         Boolean transparent = action != null ? Boolean.valueOf(action.kind() == EntryAction.Kind.CUT_OUT)
@@ -474,9 +474,9 @@ public class GenerationService {
             return null;
         });
 
-        /*  "Upscale" keeps the transparency of its source, whatever the switch shows: its pixels are read on the store
-            thread after the entry is stored, never on the calling one; an unreadable source goes out as opaque. The
-            entry keeps the transparency sent, stored with its next change  */
+        /*  "Upscale" sends no transparent background (Gemini refuses it, the result keeps the alpha channel of its
+            source by itself); the entry keeps the transparency of the source, whatever the switch shows: read on the
+            store thread after the entry is stored, stored with its next change; an unreadable source counts opaque  */
         CompletableFuture<Void> ready = upscale
                 ? stored.thenRunAsync(() -> {
                     boolean sourceTransparent;
@@ -484,11 +484,10 @@ public class GenerationService {
                         sourceTransparent = thumbnails != null && thumbnails.isTransparent(action.sourcePath());
                     }
                     catch (RuntimeException failure) {
-                        logger.warn("Cannot read the transparency of the source {} of the entry {}, upscaled as opaque",
+                        logger.warn("Cannot read the transparency of the source {} of the entry {}, kept as opaque",
                                 action.sourcePath(), entry.getId(), failure);
                         sourceTransparent = false;
                     }
-                    request.setTransparentBackground(sourceTransparent);
                     entry.setTransparentBackground(sent(model, ModelParameters.TRANSPARENT_BACKGROUND,
                             sourceTransparent));
                 }, store)
@@ -567,8 +566,8 @@ public class GenerationService {
             a FLUX safety tolerance the default of the provider, never the slider of the panel  */
         int fluxSafetyTolerance = parameters.flux2SafetyTolerance() != null ? parameters.flux2SafetyTolerance()
                 : ((Number) ModelParameters.SAFETY_TOLERANCE.defaultValue()).intValue();
-        /*  "Cut out" asks for a transparent background, "Upscale" for the upscale task, whose transparency its source
-            decides (see submit)  */
+        /*  "Cut out" asks for a transparent background, "Upscale" for the upscale task alone, whose result keeps the
+            transparency of its source (see submit)  */
         EntryAction action = order.action();
         Boolean transparent = action != null ? Boolean.valueOf(action.kind() == EntryAction.Kind.CUT_OUT)
                 : parameters.transparentBackground();

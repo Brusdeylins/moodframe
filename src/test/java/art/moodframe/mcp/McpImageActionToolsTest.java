@@ -54,6 +54,7 @@ import java.util.function.IntConsumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -302,9 +303,9 @@ class McpImageActionToolsTest {
 
         String transparentEntry = call("upscale", "{\"imageId\":\"" + transparent.getId() + "\"}").path("entryId")
                 .asText();
-        assertEquals(Boolean.TRUE, lastSent().getTransparentBackground());
+        assertNotEquals(Boolean.TRUE, lastSent().getTransparentBackground(), "Gemini refuses it for an upscale");
         String opaqueEntry = call("upscale", "{\"imageId\":\"" + opaque.getId() + "\"}").path("entryId").asText();
-        assertEquals(Boolean.FALSE, lastSent().getTransparentBackground());
+        assertNotEquals(Boolean.TRUE, lastSent().getTransparentBackground());
         drainFxThread();
 
         ChatEntry stored = repository.findChatEntryById(transparentEntry).orElseThrow();
