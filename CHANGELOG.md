@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 2.1.11 (unreleased)
+## 2.1.11 (2026-12-11)
 
 ### BUGFIX
 - "Upscale" of a transparent image (full view and MCP `upscale`) no longer fails at Gemini and keeps the

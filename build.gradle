@@ -42,7 +42,7 @@ def getConveyorCommand() {
 }
 
 group = 'art.moodframe'
-version = '2.1.10'
+version = '2.1.11'
 description = 'MoodFrame - desktop studio for AI image generation'
 
 java {
