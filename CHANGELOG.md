@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 2.1.10 (unreleased)
+## 2.1.10 (2026-12-11)
 
 ### FEATURE
 - MCP: `cut_out` and `upscale` order "Cut out" and "Upscale" of the full view (Nano Banana 3, a new entry in the chat
