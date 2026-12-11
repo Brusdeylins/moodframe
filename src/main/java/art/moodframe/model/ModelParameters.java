@@ -33,10 +33,10 @@ public final class ModelParameters {
     public static final ModelParameter STEPS = new ModelParameter("steps", ModelParameter.Type.INTEGER, 1, 50, 50,
             1, List.of(), "Inference steps");
 
-    /** The thinking level of Nano Banana 3, default medium. */
+    /** The thinking level of Nano Banana 3, default medium; the Gemini API takes none with input images. */
     public static final ModelParameter THINKING_LEVEL = new ModelParameter("thinkingLevel",
             ModelParameter.Type.CHOICE, null, null, "medium", null, List.of("minimal", "medium", "high"),
-            "Thinking before the image");
+            "Thinking before the image; not with reference images");
 
     /** Whether Gemini grounds the image in a Google Search. */
     public static final ModelParameter GOOGLE_SEARCH = new ModelParameter("googleSearch",

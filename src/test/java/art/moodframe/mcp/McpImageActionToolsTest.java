@@ -356,6 +356,41 @@ class McpImageActionToolsTest {
         assertTrue(call("get_entry", "{\"entryId\":\"" + before.getId() + "\"}").path("action").isNull());
     }
 
+    @Test
+    void anOrderWithoutThinkingLevelSendsTheDefaultTheCapabilitiesList() throws Exception {
+        String chatId = call("create_chat", "{\"name\":\"Default thinking\"}").path("id").asText();
+        String entryId = call("generate", "{\"chatId\":\"" + chatId + "\",\"prompt\":\"a harbor\",\"model\":\""
+                + GenerationModel.NANO_BANANA3_1K.name() + "\"}").path("entryId").asText();
+        drainFxThread();
+
+        /*  The default of get_capabilities, which CHANGELOG 2.1.9 names "Medium (default)"  */
+        assertEquals("medium", LibraryTools.parameters(GenerationModel.NANO_BANANA3_1K).path("thinkingLevel")
+                .path("default").asText());
+        assertEquals("medium", lastSent().getThinkingMode());
+        assertEquals(JSON.readTree("{\"thinkingLevel\":\"medium\"}"), call("get_entry", "{\"entryId\":\"" + entryId
+                + "\"}").path("params"));
+    }
+
+    @Test
+    void anOrderWithReferenceImagesTakesNoThinkingLevel() throws Exception {
+        String chatId = call("create_chat", "{\"name\":\"Thinking with images\"}").path("id").asText();
+        String order = "\"prompt\":\"a harbor\",\"model\":\"" + GenerationModel.NANO_BANANA3_1K.name()
+                + "\",\"referenceImages\":[" + JSON.writeValueAsString(png("reference.png", 64, 36, false)
+                .toString()) + "]";
+
+        /*  Refused with an explicit thinking level, nothing ordered or sent  */
+        String high = ",\"params\":{\"thinkingLevel\":\"high\"}}";
+        refused(tools, "generate", "{\"chatId\":\"" + chatId + "\"," + order + high, "'thinkingLevel'");
+        refused(tools, "preview_generation", "{" + order + high, "'thinkingLevel'");
+
+        /*  Without it, the request carries none and the entry keeps none  */
+        String entryId = call("generate", "{\"chatId\":\"" + chatId + "\"," + order + "}").path("entryId").asText();
+        drainFxThread();
+        assertEquals(1, lastSent().getInputImageCount());
+        assertNull(lastSent().getThinkingMode());
+        assertFalse(call("get_entry", "{\"entryId\":\"" + entryId + "\"}").path("params").has("thinkingLevel"));
+    }
+
     /*  ===== Capabilities and the source of an action =====  */
 
     @Test

@@ -211,9 +211,9 @@ final class GeminiImageClient {
             imageConfig.put("task", UPSCALE);
 
         /*  Thinking level: minimal, medium or high (the API answers HTTP 400 "Thinking level LOW is not supported for
-            this model"), sent as the enum name of the API  */
+            this model"), sent as the enum name of the API; never with input images, the API does not take it then  */
         String thinkingLevel = request.getThinkingMode();
-        if (!upscale && requestedModel != null && requestedModel.supportsThinkingLevel()
+        if (!upscale && !request.hasInputImage() && requestedModel != null && requestedModel.supportsThinkingLevel()
                 && thinkingLevel != null && ModelParameters.THINKING_LEVEL.choices().contains(thinkingLevel)) {
             genConfig.put("thinkingConfig", new JSONObject().put("thinkingLevel",
                     thinkingLevel.toUpperCase(Locale.ROOT)));

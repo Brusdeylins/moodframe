@@ -406,6 +406,19 @@ class GenerationServiceTest {
     }
 
     @Test
+    void anEntryWithAReferenceImageKeepsNoThinkingLevelAsItsRequestSendsNone() throws Exception {
+        GenerationOrder.Parameters high = new GenerationOrder.Parameters(null, 2, null, false, "high", null, null,
+                null, null);
+        ChatEntry withImage = service.submit(new GenerationOrder(chat, "a lamp", null, null, false, WIDE_2K,
+                "NANO_BANANA3_1K", 1, high, null, List.of("aW1hZ2U="), ChatEntry.Source.UI)).entry();
+        assertNull(withImage.getThinkingLevel());
+
+        ChatEntry without = service.submit(new GenerationOrder(chat, "a lamp", null, null, false, WIDE_2K,
+                "NANO_BANANA3_1K", 1, high, null, List.of(), ChatEntry.Source.UI)).entry();
+        assertEquals("high", without.getThinkingLevel());
+    }
+
+    @Test
     void namesTheModelByAnIdThatDoesNotDependOnTheLanguage() throws Exception {
         Locale before = I18nManager.getCurrentLocale();
         try {

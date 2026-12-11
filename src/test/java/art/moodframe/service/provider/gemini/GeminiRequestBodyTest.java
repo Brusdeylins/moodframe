@@ -60,6 +60,20 @@ class GeminiRequestBodyTest {
     }
 
     @Test
+    void theThinkingLevelIsNeverSentWithAnInputImage() throws Exception {
+        ImageGenerationRequest request = new ImageGenerationRequest("an apple", "gemini-nano-banana-3");
+        request.setThinkingMode("high");
+        request.setInputImages(List.of("iVBORw0KGgoAAAANSUhEUg"));
+        assertFalse(((JSONObject) build.invoke(service, request)).getJSONObject("generationConfig")
+                .has("thinkingConfig"));
+
+        ImageGenerationRequest plain = new ImageGenerationRequest("an apple", "gemini-nano-banana-3");
+        plain.setThinkingMode("high");
+        assertEquals("HIGH", ((JSONObject) build.invoke(service, plain)).getJSONObject("generationConfig")
+                .getJSONObject("thinkingConfig").getString("thinkingLevel"));
+    }
+
+    @Test
     void nanoBanana3TakesEveryImageSizeTheMediumThinkingLevelAndNoSamplingParameters() throws Exception {
         for (String size : List.of("1K", "2K", "4K", "8K")) {
             ImageGenerationRequest request = new ImageGenerationRequest("an apple", "gemini-nano-banana-3");

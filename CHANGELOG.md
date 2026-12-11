@@ -20,6 +20,9 @@ All notable changes to this project will be documented in this file.
 - MCP: `generate` and `preview_generation` no longer take or change the FLUX sliders of the main window (safety
   tolerance, guidance, steps): a missing value takes the default of the provider, which `get_capabilities` lists, and
   a safety tolerance lowered by BFL for an MCP order no longer moves the slider
+- MCP: `generate` without `thinkingLevel` sends `medium`, the default `get_capabilities` lists, instead of none; with
+  reference or saved images it sends no thinking level, as the generation panel does, and `generate` and
+  `preview_generation` refuse an explicit `thinkingLevel` there; no Gemini request with input images carries one
 
 ## 2.1.9 (2026-12-09)
 

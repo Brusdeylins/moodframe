@@ -239,7 +239,7 @@ public class GenerationPanelController {
         videoDurationChoiceBox.getItems().addAll("3s", "4s", "5s", "6s", "7s", "8s", "9s", "10s");
         videoDurationChoiceBox.valueProperty().addListener((obs, oldVal, newVal) -> updateCostDisplay());
 
-        // BFL prompt upsampling is off by default, the thinking level of Gemini minimal (the API default)
+        // BFL prompt upsampling is off by default, the thinking level of Gemini medium (the default MCP orders send)
         bflPromptUpsamplingCheckBox.setSelected(false);
         geminiThinkingLevelChoiceBox.getItems().addAll("Minimal", "Medium", "High");
         geminiThinkingLevelChoiceBox.setValue("Medium");

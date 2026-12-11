@@ -416,7 +416,8 @@ public class GenerationService {
         double totalCost = quote(model, order).total();
 
         /*  The Gemini parameters the order sends, as the entry keeps them: "Cut out" a transparent background,
-            "Upscale" no search and no thinking level, and the transparency of its source once read (see below)  */
+            "Upscale" no search, an order with a reference image no thinking level (as the request), and the
+            transparency of its source once read (see below)  */
         EntryAction action = order.action();
         boolean upscale = action != null && action.kind() == EntryAction.Kind.UPSCALE;
         Boolean transparent = action != null ? Boolean.valueOf(action.kind() == EntryAction.Kind.CUT_OUT)
@@ -445,7 +446,8 @@ public class GenerationService {
                 .imageSearch(upscale ? null : sent(model, ModelParameters.IMAGE_SEARCH, parameters.imageSearch()))
                 .transparentBackground(upscale ? null
                         : sent(model, ModelParameters.TRANSPARENT_BACKGROUND, transparent))
-                .thinkingLevel(upscale ? null : sent(model, ModelParameters.THINKING_LEVEL, thinkingLevel))
+                .thinkingLevel(upscale || order.hasReference() ? null
+                        : sent(model, ModelParameters.THINKING_LEVEL, thinkingLevel))
                 .safetyTolerance(parameters.safetyTolerance())
                 .seed(parameters.seed() != null ? parameters.seed() : 0)
                 .cost(totalCost)

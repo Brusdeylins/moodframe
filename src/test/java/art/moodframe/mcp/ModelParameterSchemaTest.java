@@ -59,7 +59,8 @@ class ModelParameterSchemaTest {
                 + "\"default\":50}}", LibraryTools.parameters(GenerationModel.FLUX2_FLEX).toString());
         assertEquals("{\"videoSeconds\":{\"type\":\"integer\",\"default\":8,\"enum\":[3,4,5,6,7,8,9,10]}}",
                 LibraryTools.parameters(GenerationModel.OMNI_720P).toString());
-        assertEquals("{\"thinkingLevel\":{\"type\":\"string\",\"description\":\"Thinking before the image\","
+        assertEquals("{\"thinkingLevel\":{\"type\":\"string\",\"description\":\"Thinking before the image; not "
+                + "with reference images\","
                 + "\"default\":\"medium\",\"enum\":[\"minimal\",\"medium\",\"high\"]},\"googleSearch\":"
                 + "{\"type\":\"boolean\",\"description\":"
                 + "\"Grounds the image in a Google Search\"}}",

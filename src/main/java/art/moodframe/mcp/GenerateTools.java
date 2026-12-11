@@ -136,7 +136,8 @@ class GenerateTools {
                 + "prompt", MAX_REFERENCES));
         ObjectNode params = McpTools.JSON.createObjectNode().put("type", "object")
                 .put("description", "The parameters of the model as get_capabilities lists them for it; a missing "
-                        + "one takes the default get_capabilities lists for it, which is the default of the provider; "
+                        + "one takes the default get_capabilities lists for it, which is the default of the provider, "
+                        + "but a missing thinkingLevel is not sent with reference or saved images, which take none; "
                         + "googleSearch, imageSearch and transparentBackground are off without a value; the generation "
                         + "panel of MoodFrame never applies to MCP orders, for any parameter")
                 .put("additionalProperties", false);
@@ -357,7 +358,8 @@ class GenerateTools {
         sent.addAll(saved);
         return new GenerationOrder(chat, prompt, moods.selection(combination), mood, moodChanged,
                 new GenerationOrder.Target(frame, frameChanged, aspectRatio, resolution), modelId, count,
-                parameters(arguments.get("params"), model), null, references, ChatEntry.Source.MCP, sent);
+                parameters(arguments.get("params"), model, !references.isEmpty()), null, references,
+                ChatEntry.Source.MCP, sent);
     }
 
     /*  the saved images by their names or IDs, in their order  */
@@ -377,8 +379,9 @@ class GenerateTools {
         return saved;
     }
 
-    /*  the parameters the model takes, as get_capabilities lists them; a missing one takes the default  */
-    private GenerationOrder.Parameters parameters(JsonNode params, GenerationModel model)
+    /*  the parameters the model takes, as get_capabilities lists them; a missing one takes the default, but with
+        reference or saved images no thinking level at all  */
+    private GenerationOrder.Parameters parameters(JsonNode params, GenerationModel model, boolean hasImages)
             throws McpTools.ToolException {
         if (params == null || params.isNull())
             params = McpTools.JSON.createObjectNode();
@@ -408,6 +411,13 @@ class GenerateTools {
         if (Boolean.TRUE.equals(imageSearch) && !Boolean.TRUE.equals(googleSearch))
             throw new McpTools.ToolException("The parameter '" + ModelParameters.IMAGE_SEARCH.name() + "' needs '"
                     + ModelParameters.GOOGLE_SEARCH.name() + "': true");
+
+        /*  The Gemini API takes no thinking level with input images, so the order sends none then, as the panel  */
+        if (thinkingLevel != null && hasImages)
+            throw new McpTools.ToolException("The parameter '" + ModelParameters.THINKING_LEVEL.name() + "' is not "
+                    + "taken with reference or saved images; leave it out");
+        if (thinkingLevel == null && !hasImages && model.parameter(ModelParameters.THINKING_LEVEL.name()) != null)
+            thinkingLevel = (String) ModelParameters.THINKING_LEVEL.defaultValue();
         int tolerance = safety != null ? safety.intValue()
                 : ((Number) ModelParameters.SAFETY_TOLERANCE.defaultValue()).intValue();
         return new GenerationOrder.Parameters(seed != null ? seed.longValue() : null, tolerance, tolerance,
