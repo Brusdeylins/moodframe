@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -70,6 +71,14 @@ final class GenerationAttachments {
         void imagesChanged(int imageCount);
 
         /**
+         * Another image is the only one attached, or none is any more: the transparent background follows.
+         *
+         * @param transparent whether it is transparent, false without one and for a saved image (e.g. a logo)
+         */
+        default void onlyImageChanged(boolean transparent) {
+        }
+
+        /**
          * "Mood from image" at an attached image.
          *
          * @param image the image
@@ -97,6 +106,9 @@ final class GenerationAttachments {
     private File attachedImageFile;
     private boolean firstSaved;
     private File firstOrigin;
+
+    /*  the image as imported that is the only one attached, null for none or several  */
+    private File onlyImage;
 
     private MultiImageAttachmentPanel multiImagePanel;
 
@@ -256,6 +268,14 @@ final class GenerationAttachments {
             attachedImageFile = images != null && !images.isEmpty() ? images.get(0).getImageFile() : null;
             firstSaved = attachedImageFile != null && images.get(0).getSavedImageId() != null;
             firstOrigin = attachedImageFile != null ? images.get(0).getOriginFile() : null;
+
+            /*  The same image fitted to another provider is no other one, so a choice of the user stays  */
+            AttachedImage only = images != null && images.size() == 1 ? images.get(0) : null;
+            File source = only != null ? only.getSourceFile() : null;
+            if (!Objects.equals(source, onlyImage)) {
+                onlyImage = source;
+                host.onlyImageChanged(only != null && only.isTransparent() && only.getSavedImageId() == null);
+            }
 
             // Filter models based on current image count
             int imageCount = images != null ? (int) images.stream().filter(img -> img != null).count() : 0;

@@ -7,8 +7,8 @@ import javafx.scene.layout.StackPane;
 import javafx.util.Duration;
 
 /**
- * The progress circle in the middle of an area while an image is taken in: the plain indeterminate circle of the
- * connection test in the settings, 16 px, drawn by the theme in its accent color. It appears only once the import
+ * The progress circle in the middle of an area while an image is taken in: drawn by the theme in its accent color
+ * as everywhere, on a round surface in its background color, so it shows on every image. It appears only once the import
  * takes longer than {@link #SHOW_DELAY_MILLIS} and then stays at least {@link #MIN_SHOW_MILLIS}, so it never flashes.
  * While idle it is not in the scene, as a hidden indeterminate circle can keep animating (JDK-8151166).
  */
@@ -20,7 +20,8 @@ public final class BusyCircle {
     /** How long a circle that appeared stays at least. */
     static final long MIN_SHOW_MILLIS = 500;
 
-    private static final double SIZE = 16.0;
+    /** The size of the circle; its surface is 8 px larger on every side. */
+    static final double SIZE = 32.0;
 
     private final StackPane area;
     private final PauseTransition delay;
@@ -94,6 +95,8 @@ public final class BusyCircle {
         circle.setPrefSize(SIZE, SIZE);
         circle.setMinSize(SIZE, SIZE);
         circle.setMouseTransparent(true);
+        circle.setStyle("-fx-background-color: -color-bg-default; "
+                + "-fx-background-insets: -8px; -fx-background-radius: 24px; -fx-padding: 0;");
         area.getChildren().add(circle);
         minimum.playFromStart();
     }

@@ -192,7 +192,7 @@ public class RequestResponseManager implements RequestResponseService {
             String model = request.getModel();
             ApiProvider provider = providers.providerOf(model);
             providers.get(provider).checkImageInput(model);
-            String base64Image = ImageEncoder.encodeImageToBase64(attachedImageFile);
+            String base64Image = ImageEncoder.encodeImageToBase64(attachedImageFile, provider.getMaxFileSize());
             request.setInputImage(base64Image);
             logger.info("Attached an image to the request: Base64 length {}, model {}, provider {}",
                     base64Image.length(), model, provider);

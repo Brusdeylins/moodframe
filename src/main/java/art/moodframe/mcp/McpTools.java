@@ -31,6 +31,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * The tools of the MCP server, each with name, description, JSON schema of its input and handler. A handler answers
@@ -102,7 +103,7 @@ public class McpTools {
         Result call(JsonNode arguments) throws ToolException, IOException, SQLException;
     }
 
-    private record Tool(String description, ObjectNode inputSchema, Handler handler) {
+    private record Tool(Supplier<String> description, ObjectNode inputSchema, Handler handler) {
     }
 
     private final Map<String, Tool> tools = new LinkedHashMap<>();
@@ -174,6 +175,18 @@ public class McpTools {
      * @param handler     carries out the calls
      */
     public void add(String name, String description, ObjectNode inputSchema, Handler handler) {
+        add(name, () -> description, inputSchema, handler);
+    }
+
+    /**
+     * Adds a tool whose description follows the settings, e.g. the providers with a key.
+     *
+     * @param name        the name in snake_case
+     * @param description tells what the tool does and returns, asked on every {@code tools/list}
+     * @param inputSchema the JSON schema of the arguments
+     * @param handler     carries out the calls
+     */
+    void add(String name, Supplier<String> description, ObjectNode inputSchema, Handler handler) {
         tools.put(name, new Tool(description, inputSchema, handler));
     }
 
@@ -195,7 +208,7 @@ public class McpTools {
     public ArrayNode list() {
         ArrayNode list = JSON.createArrayNode();
         tools.forEach((String name, Tool tool) -> {
-            ObjectNode entry = list.addObject().put("name", name).put("description", tool.description());
+            ObjectNode entry = list.addObject().put("name", name).put("description", tool.description().get());
             entry.set("inputSchema", tool.inputSchema());
         });
         return list;

@@ -93,7 +93,8 @@ class LibraryTools {
         tools.add("get_capabilities", "Gets what can be generated: the models of the enabled providers with a key "
                 + "(fixed id, name, family, provider, aspect ratios, resolutions, maximum reference images, estimated "
                 + "cost in USD per image (FLUX.2: for 1 megapixel, video: for 8 s, null if unknown), maximum prompt "
-                + "length in characters, additional parameters as JSON schema), the values of the camera settings "
+                + "length in characters, additional parameters as JSON schema), transparentBackground (the ids of the "
+                + "models that make a real alpha channel, and how), the values of the camera settings "
                 + "and imageActions, the actions cut_out and upscale: available with a key of Google Gemini, the "
                 + "resolutions and their cost in USD per image.", McpTools.input(none), this::capabilities);
 
@@ -151,6 +152,9 @@ class LibraryTools {
             node.put("maxPromptLength", providers.promptLimit(id));
             node.set("parameters", parameters(model));
         }
+        List<String> transparent = transparentModels(config, providers);
+        result.putObject("transparentBackground").put("hint", transparencyHint(transparent))
+                .set("models", McpTools.JSON.valueToTree(transparent));
         result.set("camera", camera());
 
         /*  "Cut out" and "Upscale" of the full view (cut_out, upscale): Nano Banana 3, priced per resolution  */
@@ -162,6 +166,35 @@ class LibraryTools {
         upscale.set("resolutions", McpTools.JSON.valueToTree(EntryActions.UPSCALE_TARGETS));
         upscale.set("cost", actionCosts(EntryActions.UPSCALE_TARGETS));
         return new McpTools.Result(result);
+    }
+
+    /**
+     * Gets the models to choose from that make a transparent background.
+     *
+     * @param config    the configuration (enabled providers, keys)
+     * @param providers the providers
+     * @return the fixed ids, empty if no provider with a key has such a model
+     */
+    static List<String> transparentModels(ApplicationConfig config, ProviderRegistry providers) {
+        return GenerationService.availableItems(config, providers, 0).stream().map(GenerationModel::idOf)
+                .filter((String id) -> GenerationModel.fromId(id).supportsTransparentBackground()).toList();
+    }
+
+    /**
+     * Tells a client how to get a transparent background, or that the providers with a key have no model for it.
+     *
+     * @param models the models to choose from that make it, see {@link #transparentModels}
+     * @return the hint
+     */
+    static String transparencyHint(List<String> models) {
+        String prompt = "Asking for transparency in the prompt alone gives no alpha channel. ";
+        if (models.isEmpty())
+            return prompt + "A transparent background is not available now: no model to choose from makes it. It needs "
+                    + "Nano Banana 3, so " + ApiProvider.GOOGLE_GEMINI.getDisplayName() + " enabled with an API key in "
+                    + "the settings of MoodFrame; tell the user before generating.";
+        return prompt + "For a transparent background set params.transparentBackground to true with one of the models "
+                + String.join(", ", models) + "; no other model takes it. cut_out frees the subject of an existing "
+                + "image.";
     }
 
     /*  the price per image of the variant of Nano Banana 3 of each resolution, in USD  */

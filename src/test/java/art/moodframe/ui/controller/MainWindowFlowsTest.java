@@ -1323,6 +1323,55 @@ class MainWindowFlowsTest {
         assertNotEquals(Boolean.TRUE, requests.get(1).getTransparentBackground(), "the opaque source, switch on");
     }
 
+    /**
+     * A transparent image attached as the only one switches "Transparent background" on, and off again once it is
+     * gone or a second image joins; an opaque RGBA image does not, and a choice of the user stays, also when the image
+     * is fitted to another provider.
+     */
+    @Test
+    void theTransparentBackgroundFollowsTheAttachedImage() throws Exception {
+        open(createChat("Transparent attachment"));
+        chooseGemini();
+        Path folder = Files.createDirectories(config.paths().images());
+        File transparent = new File(writePng(folder.resolve("follow-transparent.png"), true));
+        File opaque = new File(writePng(folder.resolve("follow-opaque.png"), false));
+        MultiImageAttachmentPanel panel = controller.generationPanel().attachmentPanel();
+        GeminiAdvancedFeaturesSection features = onFx(() -> (GeminiAdvancedFeaturesSection) root
+                .lookup(".gemini-advanced-section"));
+        CheckBox choice = onFx(() -> (CheckBox) features.getChildren().get(2));
+        onFxThread(() -> {
+            panel.clearAllAttachments();
+            features.setTransparentBackground(false);
+        });
+
+        attachOnly(panel, opaque);
+        assertFalse(onFx(features::isTransparentBackground), "the opaque RGBA image");
+        attachOnly(panel, transparent);
+        assertTrue(onFx(features::isTransparentBackground), "the transparent image");
+        onFxThread(() -> panel.attachImageToSlot(panel.findTargetSlotForNewImage(), opaque));
+        waitUntil("the opaque image replaces it", () -> !panel.isBusy()
+                && opaque.equals(panel.getAttachedImages().get(0).getSourceFile()));
+        assertFalse(onFx(features::isTransparentBackground), "the transparent image is gone");
+
+        /*  the user switches it off for the image, then on without one  */
+        attachOnly(panel, transparent);
+        onFxThread(choice::fire);
+        assertFalse(onFx(features::isTransparentBackground));
+        onFxThread(choice::fire);
+        onFxThread(panel::clearAllAttachments);
+        assertTrue(onFx(features::isTransparentBackground), "the choice of the user stays");
+        onFxThread(() -> features.setTransparentBackground(false));
+    }
+
+    /*  attaches an image as the only one  */
+    private void attachOnly(MultiImageAttachmentPanel panel, File image) throws Exception {
+        onFxThread(() -> {
+            panel.clearAllAttachments();
+            panel.attachImageToSlot(0, image);
+        });
+        waitUntil(image.getName() + " is attached", () -> !panel.isBusy() && panel.getAttachmentCount() == 1);
+    }
+
     /*  writes a gray RGBA PNG of 64 x 36 pixels: every alpha 0xFF, or one pixel fully transparent  */
     private static String writePng(Path file, boolean transparentPixel) throws IOException {
         BufferedImage image = new BufferedImage(64, 36, BufferedImage.TYPE_INT_ARGB);

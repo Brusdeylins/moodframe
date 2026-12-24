@@ -131,7 +131,7 @@ public class MoodframeApplication extends Application {
     @Override
     public void start(Stage primaryStage) {
 
-        /*  The icon buttons look the same in every window, the dialogs included  */
+        /*  The icon buttons and selected text look the same in every window, the dialogs included  */
         String iconButtonCss = MoodframeApplication.class.getResource("/css/icon-button.css").toExternalForm();
         Window.getWindows().addListener((ListChangeListener<Window>) (change) -> {
             while (change.next())

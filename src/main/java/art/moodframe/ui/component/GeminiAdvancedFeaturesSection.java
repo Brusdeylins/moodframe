@@ -23,6 +23,9 @@ public class GeminiAdvancedFeaturesSection extends VBox {
     private final CheckBox enableImageSearch;
     private final CheckBox transparentBackground;
 
+    /*  whether the transparent background was switched on for an attached image, not by the user  */
+    private boolean transparentForImage;
+
     public GeminiAdvancedFeaturesSection() {
         super(15); // 15px spacing between sections, like other parameters
         getStyleClass().add("gemini-advanced-section");
@@ -38,6 +41,7 @@ public class GeminiAdvancedFeaturesSection extends VBox {
         enableImageSearch.disableProperty().bind(enableSearchGrounding.selectedProperty().not());
         transparentBackground = new CheckBox();
         transparentBackground.setTooltip(new Tooltip());
+        transparentBackground.setOnAction((event) -> transparentForImage = false);
         updateTexts();
         showModel(null);
 
@@ -129,12 +133,30 @@ public class GeminiAdvancedFeaturesSection extends VBox {
     }
 
     /**
+     * Follows the attached image: a transparent one switches the transparent background on, and once it is gone, off
+     * again; a choice of the user stays.
+     *
+     * @param transparent whether the image attached as the only one is transparent
+     */
+    public void followImage(boolean transparent) {
+        if (transparent && !transparentBackground.isSelected()) {
+            transparentBackground.setSelected(true);
+            transparentForImage = true;
+        }
+        else if (!transparent && transparentForImage) {
+            transparentBackground.setSelected(false);
+            transparentForImage = false;
+        }
+    }
+
+    /**
      * Resets all controls to default values.
      */
     public void reset() {
         enableSearchGrounding.setSelected(false);
         enableImageSearch.setSelected(false);
         transparentBackground.setSelected(false);
+        transparentForImage = false;
     }
 
     /**

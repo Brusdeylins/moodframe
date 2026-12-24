@@ -161,13 +161,18 @@ class GenerateTools {
 
         order.set("wait", McpTools.integer("Seconds to wait for the result; 0 returns at once", 0, MAX_WAIT,
                 DEFAULT_WAIT));
-        tools.add("generate", "Generates images or a video in a chat like the send button of MoodFrame; this costs "
-                + "money at the provider, see preview_generation for the estimate. The entry shows in the chat in "
-                + "MoodFrame at once. Waits up to 'wait' seconds and returns the entry id, its status, the format "
+        tools.add("generate", () -> "Generates images or a video in a chat like the send button of MoodFrame; this "
+                + "costs money at the provider, see preview_generation for the estimate. The entry shows in the chat "
+                + "in MoodFrame at once. Waits up to 'wait' seconds and returns the entry id, its status, the format "
                 + "the model takes, the cost in USD and, once completed, the images with id, file path and "
                 + "downloadName, the file name the download button of MoodFrame gives them (see download_image); a "
-                + "longer job returns PENDING or PROCESSING, get_entry tells the rest later.",
+                + "longer job returns PENDING or PROCESSING, get_entry tells the rest later. " + transparencyHint(),
                 McpTools.input(order, "chatId", "prompt", "model"), this::generate);
+    }
+
+    /*  how to get a transparent background with the models to choose from now  */
+    private String transparencyHint() {
+        return LibraryTools.transparencyHint(LibraryTools.transparentModels(config, generation.providers()));
     }
 
     private static String key(Mood.Field field) {
@@ -307,8 +312,10 @@ class GenerateTools {
         String modelId = orderable != null ? orderable.name() : named;
         if (generation.availableItems(config, 0).stream()
                 .noneMatch((String item) -> modelId.equals(GenerationModel.idOf(item))))
-            throw new McpTools.ToolException("No model with the id '" + modelId + "' to generate with, see "
-                    + "get_capabilities");
+            throw new McpTools.ToolException("No model with the id '" + modelId + "' to generate with"
+                    + (orderable != null && !config.accounts().isUsable(orderable.getProvider()) ? " ("
+                            + orderable.getProvider().getDisplayName() + " is disabled or has no API key)" : "")
+                    + ", see get_capabilities");
         GenerationModel model = GenerationModel.fromId(modelId);
 
         /*  The blocks of the mood, replaced field by field; the mood counts as changed if they differ from it  */
@@ -393,7 +400,8 @@ class GenerateTools {
             if (!allowed.has(name))
                 throw new McpTools.ToolException("The model " + model.name() + " takes no parameter '" + name
                         + "'; it takes " + (allowed.isEmpty() ? "none" : String.join(", ", names(allowed)))
-                        + ", see get_capabilities");
+                        + ", see get_capabilities" + (name.equals(ModelParameters.TRANSPARENT_BACKGROUND.name())
+                                ? ". " + transparencyHint() : ""));
         }
 
         Number seed = (Number) value(params, model.parameter(ModelParameters.SEED.name()));

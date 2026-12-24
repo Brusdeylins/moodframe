@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Random;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -155,5 +156,32 @@ class ImageAttachmentServiceTest {
         ImageIO.write(image, "png", transparent);
         File kept = new ImageAttachmentService().shrinkToLimit(transparent, transparent.length() - 1);
         assertTrue(kept.getName().endsWith(".png"), kept.getName());
+    }
+
+    /** Another limit takes the image as imported, not the copy: larger again, and the converted file stays. */
+    @Test
+    void anAttachmentIsMadeAnewForAnotherLimitOfTheImageAsImported() throws Exception {
+        BufferedImage noise = new BufferedImage(400, 300, BufferedImage.TYPE_INT_ARGB);
+        Random random = new Random(1);
+        for (int y = 0; y < noise.getHeight(); y++)
+            for (int x = 0; x < noise.getWidth(); x++)
+                noise.setRGB(x, y, random.nextInt());
+        File png = tempDir.resolve("refit.png").toFile();
+        ImageIO.write(noise, "png", png);
+        ImageAttachmentService service = new ImageAttachmentService();
+        long large = png.length();
+
+        AttachedImage original = service.attachImage(png, large);
+        assertFalse(service.needsRefit(original, large * 2), "the original fits a larger limit, too");
+        assertTrue(service.needsRefit(original, large / 4));
+        AttachedImage small = service.refitAsync(original, large / 4).get(20, TimeUnit.SECONDS);
+        assertTrue(small.getImageFile().length() <= large / 4, "size " + small.getImageFile().length());
+        assertEquals(png, small.getSourceFile());
+        assertEquals(png, small.getOriginFile());
+
+        assertTrue(service.needsRefit(small, large));
+        AttachedImage back = service.refitAsync(small, large).get(20, TimeUnit.SECONDS);
+        assertEquals(png, back.getImageFile());
+        assertEquals(400, back.getWidth());
     }
 }

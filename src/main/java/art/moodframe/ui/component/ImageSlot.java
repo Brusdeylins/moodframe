@@ -65,6 +65,10 @@ class ImageSlot extends VBox {
     /*  whether an image is taken in for the slot  */
     private boolean loading;
 
+    /*  the image the preview shows, as imported, and whether the preview is still read  */
+    private File previewSource;
+    private boolean previewLoading;
+
     ImageSlot(MultiImageAttachmentPanel panel) {
         this.panel = panel;
         initSlotUI();
@@ -330,20 +334,39 @@ class ImageSlot extends VBox {
     }
 
     /**
-     * Shows that an image is taken in for the slot: the progress circle over the placeholder, or over the old image,
-     * dimmed, which it replaces.
+     * Shows that an image is taken in for the slot: the progress circle instead of the placeholder, or over the old
+     * image, dimmed, which it replaces.
      *
      * @param loading whether an image is taken in
      */
     void setLoading(boolean loading) {
+        setLoading(loading, true);
+    }
+
+    /**
+     * Shows that the slot is busy.
+     *
+     * @param loading whether an image is taken in or made anew
+     * @param replace whether the image shown is replaced by another one, so it is dimmed
+     */
+    void setLoading(boolean loading, boolean replace) {
         this.loading = loading;
-        imageView.setOpacity(loading ? 0.4 : 1.0);
-        if (loading) {
+        imageView.setOpacity(loading && replace ? 0.4 : 1.0);
+        if (loading)
             removeButton.setVisible(false);
+        updateBusy();
+    }
+
+    /*  The circle shows until the image is taken in and its preview is read, without a gap between both  */
+    private void updateBusy() {
+        placeholder.setOpacity(loading ? 0.0 : 1.0);
+        if (loading || previewLoading)
             busyCircle.start();
-        }
         else
-            busyCircle.stop();
+            Platform.runLater(() -> {
+                if (!loading && !previewLoading)
+                    busyCircle.stop();
+            });
     }
 
     /** @return whether an image is taken in for the slot */
@@ -408,6 +431,9 @@ class ImageSlot extends VBox {
             loadPreviewImage();
         } else {
             imageView.setImage(null);
+            previewSource = null;
+            previewLoading = false;
+            updateBusy();
         }
 
         // Update header with dimensions if image present
@@ -420,14 +446,35 @@ class ImageSlot extends VBox {
     private void loadPreviewImage() {
         if (attachment == null || attachment.getImageFile() == null) return;
 
+        /*  The same image made anew for another provider keeps its preview  */
+        if (attachment.getSourceFile().equals(previewSource) && imageView.getImage() != null)
+            return;
+        previewSource = attachment.getSourceFile();
+
         /*  Decoded in the background with reasonable size, preserving aspect ratio; the view shows it when done  */
         Image image = new Image(attachment.getImageFile().toURI().toString(), 400, 400, true, true, true);
         image.errorProperty().addListener((obs, wasError, error) -> {
-            if (error)
+            if (error) {
                 logger.warn("Failed to load preview image: {}", image.getException() != null
                         ? image.getException().getMessage() : attachment);
+                previewDone(image);
+            }
+        });
+        image.progressProperty().addListener((obs, before, progress) -> {
+            if (progress.doubleValue() >= 1.0)
+                previewDone(image);
         });
         imageView.setImage(image);
+        previewLoading = image.getProgress() < 1.0 && !image.isError();
+        updateBusy();
+    }
+
+    /*  the preview is read, or cannot be; one replaced meanwhile does not count  */
+    private void previewDone(Image image) {
+        if (imageView.getImage() != image)
+            return;
+        previewLoading = false;
+        updateBusy();
     }
 
     private void openFileChooser() {
@@ -457,6 +504,7 @@ class ImageSlot extends VBox {
 
     void dispose() {
         loading = false;
+        previewLoading = false;
         busyCircle.clear();
         imageView.setImage(null);
         attachment = null;

@@ -769,6 +769,56 @@ class McpEditToolsTest {
                 "generate", "preview_generation").contains(tool.path("name").asText())).count());
     }
 
+    /**
+     * The tools tell how to get a transparent background: with the models to choose from that make it, or, without a
+     * key of Google Gemini, that none does; the description follows a key added later.
+     */
+    @Test
+    void theToolsTellWhichModelsMakeATransparentBackground() throws Exception {
+        ApplicationConfig config = ConfigMocks.config();
+        when(config.paths()).thenReturn(art.moodframe.config.LibraryPaths.under(tempDir));
+        when(config.accounts().isEnabled(ApiProvider.BFL)).thenReturn(true);
+        when(config.accounts().hasApiKey(ApiProvider.BFL)).thenReturn(true);
+        when(config.accounts().isUsable(ApiProvider.BFL)).thenReturn(true);
+        when(config.accounts().getOpenAiModels()).thenReturn(List.of());
+        McpTools own = tools(config);
+        String flux = "{\"prompt\":\"x\",\"model\":\"FLUX2_PRO\",\"params\":{\"transparentBackground\":true}}";
+        String banana = "{\"prompt\":\"x\",\"model\":\"NANO_BANANA3_1K\"}";
+
+        JsonNode none = call(own, "get_capabilities", "{}").path("transparentBackground");
+        assertEquals(0, none.path("models").size());
+        assertTrue(none.path("hint").asText().contains("not available now"), none::toString);
+        assertTrue(generateDescription(own).contains("not available now"), generateDescription(own));
+        assertTrue(message(own, flux).contains("not available now"), message(own, flux));
+        assertTrue(message(own, banana).contains("Google Gemini is disabled or has no API key"), message(own, banana));
+
+        /*  With a key of Google Gemini, the same tools name its models  */
+        when(config.accounts().isEnabled(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
+        when(config.accounts().hasApiKey(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
+        when(config.accounts().isUsable(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
+        JsonNode some = call(own, "get_capabilities", "{}").path("transparentBackground");
+        List<String> models = StreamSupport.stream(some.path("models").spliterator(), false).map(JsonNode::asText)
+                .toList();
+        assertTrue(models.contains("NANO_BANANA3_1K"), models::toString);
+        assertTrue(models.stream().allMatch((String id) -> GenerationModel.fromId(id)
+                .supportsTransparentBackground()), models::toString);
+        String hint = "transparentBackground to true with one of the models " + String.join(", ", models);
+        assertTrue(generateDescription(own).contains(hint), generateDescription(own));
+        assertTrue(message(own, flux).contains(hint), message(own, flux));
+    }
+
+    private static String generateDescription(McpTools own) {
+        return StreamSupport.stream(own.list().spliterator(), false).filter((JsonNode tool) -> tool.path("name")
+                .asText().equals("generate")).findFirst().orElseThrow().path("description").asText();
+    }
+
+    /*  the error of a preview of own tools, which must fail  */
+    private static String message(McpTools own, String arguments) throws Exception {
+        ObjectNode response = own.call("preview_generation", JSON.readTree(arguments));
+        assertTrue(response.path("isError").asBoolean(), response::toString);
+        return response.path("content").get(0).path("text").asText();
+    }
+
     @Test
     void theParametersAreCheckedAgainstTheTableOfTheModel() throws Exception {
         String flex = "{\"prompt\":\"x\",\"model\":\"FLUX2_FLEX\",\"params\":";

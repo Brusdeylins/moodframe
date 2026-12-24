@@ -4,15 +4,21 @@ import art.moodframe.util.I18nManager;
 import art.moodframe.ui.support.ThemeManager;
 import javafx.application.Application;
 import javafx.application.Platform;
+import javafx.css.CssMetaData;
 import javafx.css.PseudoClass;
 import javafx.geometry.Bounds;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputControl;
 import javafx.scene.control.Tooltip;
+import javafx.scene.layout.BackgroundFill;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.Paint;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -128,6 +134,46 @@ class IconButtonTooltipTest {
                 return null;
             });
         }
+    }
+
+    /** Selected text in an input field stands out from the field and is readable on its highlight. */
+    @Test
+    void selectedTextShowsInTheInputFieldsInAllThemes() throws Exception {
+        String before = onFxThread(Application::getUserAgentStylesheet);
+        String css = IconButtonTooltipTest.class.getResource("/css/icon-button.css").toExternalForm();
+        try {
+            for (String theme : THEMES)
+                onFxThread(() -> {
+                    Application.setUserAgentStylesheet(ThemeManager.getAtlantaFXTheme(theme).getUserAgentStylesheet());
+                    for (TextInputControl field : List.of(new TextArea("prompt"), new TextField("chat"))) {
+                        Scene scene = new Scene(new StackPane(field), 200, 100);
+                        scene.getStylesheets().add(css);
+                        scene.getRoot().applyCss();
+                        Color highlight = styled(field, "-fx-highlight-fill");
+                        Color text = styled(field, "-fx-highlight-text-fill");
+                        List<BackgroundFill> fills = field.getBackground().getFills();
+                        Color surface = (Color) fills.get(fills.size() - 1).getFill();
+                        assertEquals(1.0, highlight.getOpacity(), theme);
+                        assertTrue(contrast(highlight, surface) >= 3.0, theme + ": " + highlight + " on " + surface);
+                        assertTrue(contrast(text, highlight) >= 3.5, theme + ": " + text + " on " + highlight);
+                    }
+                    return null;
+                });
+        }
+        finally {
+            onFxThread(() -> {
+                Application.setUserAgentStylesheet(before);
+                return null;
+            });
+        }
+    }
+
+    /*  the color a CSS property of a field has  */
+    @SuppressWarnings("unchecked")
+    private static Color styled(TextInputControl field, String property) {
+        return field.getCssMetaData().stream().filter((meta) -> meta.getProperty().equals(property))
+                .map((meta) -> (Color) ((CssMetaData<TextInputControl, Paint>) meta).getStyleableProperty(field)
+                        .getValue()).findFirst().orElseThrow();
     }
 
     /*  The icon button of the overlay whose tooltip shows the text of a key  */

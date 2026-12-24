@@ -6,6 +6,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Base64;
 import javax.imageio.ImageIO;
 
@@ -31,7 +32,7 @@ import org.slf4j.LoggerFactory;
  * // Encode an image for BFL API
  * File imageFile = new File("path/to/image.jpg");
  * try {
- *     String base64 = ImageEncoder.encodeImageToBase64(imageFile);
+ *     String base64 = ImageEncoder.encodeImageToBase64(imageFile, maxFileSize);
  *     
  *     // Use in BFL API request
  *     ImageGenerationRequest request = new ImageGenerationRequest();
@@ -54,20 +55,20 @@ public class ImageEncoder {
     
     // BFL API limitations
     private static final int MAX_DIMENSION = 2048;
-    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
     private static final String[] SUPPORTED_FORMATS = {"png", "jpg", "jpeg"};
     
     /**
      * Encodes an image file to Base64 string for BFL API transmission.
      * 
      * @param imageFile the image file to encode
+     * @param maxFileSize the file size limit of the provider in bytes
      * @return Base64 encoded image string
      * @throws IOException if image processing fails
      * @throws IllegalArgumentException if image is invalid or unsupported
      */
-    public static String encodeImageToBase64(File imageFile) throws IOException {
+    public static String encodeImageToBase64(File imageFile, long maxFileSize) throws IOException {
         // Validate file
-        validateImageFile(imageFile);
+        validateImageFile(imageFile, maxFileSize);
         
         // Load image
         BufferedImage image = ImageIO.read(imageFile);
@@ -78,8 +79,10 @@ public class ImageEncoder {
         // Resize if needed
         BufferedImage processedImage = resizeImageIfNeeded(image);
         
-        // Convert to Base64
-        String base64 = convertToBase64(processedImage, getOutputFormat(imageFile));
+        /*  An image not resized goes as its file: encoded anew it could exceed the limit  */
+        String base64 = processedImage == image
+                ? Base64.getEncoder().encodeToString(Files.readAllBytes(imageFile.toPath()))
+                : convertToBase64(processedImage, getOutputFormat(imageFile));
         
         logger.debug("Image encoded successfully: {} -> {} characters", imageFile.getName(), base64.length());
         
@@ -87,17 +90,17 @@ public class ImageEncoder {
     }
     
     /**
-     * Validates that the image file meets BFL API requirements.
+     * Validates that the image file is a PNG or JPEG within the file size limit of the provider.
      */
-    private static void validateImageFile(File imageFile) {
+    private static void validateImageFile(File imageFile, long maxFileSize) {
         if (imageFile == null || !imageFile.exists()) {
             throw new IllegalArgumentException("Image file does not exist");
         }
         
-        if (imageFile.length() > MAX_FILE_SIZE) {
+        if (imageFile.length() > maxFileSize) {
             throw new IllegalArgumentException(String.format(
-                "Image file too large: %.1fMB (max 10MB)", 
-                imageFile.length() / (1024.0 * 1024.0)));
+                "Image file too large: %.1fMB (max %dMB)",
+                imageFile.length() / (1024.0 * 1024.0), maxFileSize / (1024 * 1024)));
         }
         
         String fileName = imageFile.getName().toLowerCase();

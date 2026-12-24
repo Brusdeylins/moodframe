@@ -23,6 +23,8 @@ public class AttachedImage {
     private File originFile;
     private String savedImageId;
     private boolean temporary;
+    private long maxFileSize;
+    private boolean transparent;
 
     /**
      * Creates a new AttachedImage instance.
@@ -272,6 +274,46 @@ public class AttachedImage {
     }
 
     /**
+     * Gets the file size limit the image file was made for, see {@link #getSourceFile()}.
+     *
+     * @return the limit in bytes
+     * @since 2.1.12
+     */
+    public long getMaxFileSize() {
+        return maxFileSize;
+    }
+
+    /**
+     * Sets the file size limit the image file was made for.
+     *
+     * @param maxFileSize the limit in bytes
+     * @since 2.1.12
+     */
+    public void setMaxFileSize(long maxFileSize) {
+        this.maxFileSize = maxFileSize;
+    }
+
+    /**
+     * Tells if the image has transparent pixels, as read when it was attached in the main window.
+     *
+     * @return true for a transparent image
+     * @since 2.1.12
+     */
+    public boolean isTransparent() {
+        return transparent;
+    }
+
+    /**
+     * Sets whether the image has transparent pixels.
+     *
+     * @param transparent true for a transparent image
+     * @since 2.1.12
+     */
+    public void setTransparent(boolean transparent) {
+        this.transparent = transparent;
+    }
+
+    /**
      * Checks if the attachment is ready for API transmission.
      * 
      * @return true if Base64 data is available
@@ -305,15 +347,6 @@ public class AttachedImage {
     }
     
     /**
-     * Checks if the file size is within the API limits (max 10MB).
-     * 
-     * @return true if file size is acceptable
-     */
-    private boolean isFileSizeValid() {
-        return fileSizeBytes <= 10 * 1024 * 1024; // 10MB limit
-    }
-    
-    /**
      * Checks if the MIME type is supported.
      * 
      * @return true if MIME type is PNG or JPEG, the formats every image is taken in as
@@ -326,14 +359,14 @@ public class AttachedImage {
     }
     
     /**
-     * Validates the attachment for API compatibility.
+     * Validates the attachment for API compatibility; the file size limit depends on the provider, so whoever creates
+     * the attachment keeps it (see {@link ApiProvider#getMaxFileSize()}).
      * 
      * @return true if the attachment is valid for API transmission
      */
     public boolean isValid() {
         return imageFile != null && 
                imageFile.exists() && 
-               isFileSizeValid() && 
                isMimeTypeSupported() &&
                width > 0 && 
                height > 0;

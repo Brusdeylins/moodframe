@@ -9,8 +9,10 @@ import org.slf4j.LoggerFactory;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -20,7 +22,9 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Base64;
+import java.util.Iterator;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * Service for handling image attachment operations including file validation,
@@ -74,27 +78,96 @@ public class ImageAttachmentService {
             provider: a JPEG copy within its limits  */
         ImageImport.Imported imported = ImageImport.normalize(file.toPath());
         try {
-            File normalized = imported.file().toFile();
-            File attached = normalized;
-            if (normalized.length() > maxFileSize || (long) imported.width() * imported.height() > MAX_PIXELS)
-                attached = shrinkToLimit(normalized, maxFileSize);
-
-            AttachedImage attachment = new AttachedImage(attached);
-            attachment.setSourceFile(normalized);
+            AttachedImage attachment = withinLimit(imported.file().toFile(),
+                    new ImageSize(imported.width(), imported.height()), maxFileSize);
             attachment.setOriginFile(file);
             attachment.setTemporary(imported.converted());
-            ImageSize size = attached == normalized ? new ImageSize(imported.width(), imported.height())
-                    : ImageSize.read(attached.toPath());
-            if (size == null)
-                throw new IOException("Failed to read the size of " + attached.getName());
-            attachment.setWidth(size.width());
-            attachment.setHeight(size.height());
             return attachment;
         }
         catch (IOException | RuntimeException e) {
             imported.discard();
             throw e;
         }
+    }
+
+    /*  An attachment of an image as imported: the image itself, or a copy if it exceeds the limits  */
+    private AttachedImage withinLimit(File source, ImageSize sourceSize, long maxFileSize) throws IOException {
+        File attached = source;
+        ImageSize size = sourceSize;
+        if (source.length() > maxFileSize || (long) size.width() * size.height() > MAX_PIXELS) {
+            attached = shrinkToLimit(source, maxFileSize);
+            size = ImageSize.read(attached.toPath());
+            if (size == null)
+                throw new IOException("Failed to read the size of " + attached.getName());
+        }
+        AttachedImage attachment = new AttachedImage(attached);
+        attachment.setSourceFile(source);
+        attachment.setMaxFileSize(maxFileSize);
+        attachment.setWidth(size.width());
+        attachment.setHeight(size.height());
+        return attachment;
+    }
+
+    /*  Tells if an image has transparent pixels; only a PNG with an alpha channel is decoded for it  */
+    private static boolean isTransparent(File file) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(file)) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext())
+                return false;
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input);
+                return reader.getFormatName().equalsIgnoreCase("png")
+                        && reader.getImageTypes(0).next().getColorModel().hasAlpha()
+                        && ImageImport.hasAlpha(reader.read(0));
+            }
+            finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    /**
+     * Tells whether an attachment has to be made anew for another file size limit: its file is too large for it, or
+     * a copy made for another limit.
+     *
+     * @param attachment  the attachment
+     * @param maxFileSize the file size limit of the provider in bytes
+     * @return whether {@link #refitAsync} is needed
+     * @since 2.1.12
+     */
+    public boolean needsRefit(AttachedImage attachment, long maxFileSize) {
+        return attachment.getMaxFileSize() != maxFileSize && (attachment.getFileSizeBytes() > maxFileSize
+                || !attachment.getImageFile().equals(attachment.getSourceFile()));
+    }
+
+    /**
+     * Makes an attachment anew for the file size limit of another provider, always of the image as imported, so
+     * switching back and forth loses no quality. The given attachment stays as it is.
+     *
+     * @param attachment  the attachment
+     * @param maxFileSize the file size limit of the provider in bytes
+     * @return resolves to the encoded attachment of the same image within the limit
+     * @since 2.1.12
+     */
+    public CompletableFuture<AttachedImage> refitAsync(AttachedImage attachment, long maxFileSize) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                File source = attachment.getSourceFile();
+                ImageSize size = ImageSize.read(source.toPath());
+                if (size == null)
+                    throw new IOException("Failed to read the size of " + source.getName());
+                AttachedImage fitted = withinLimit(source, size, maxFileSize);
+                fitted.setOriginFile(attachment.getOriginFile());
+                fitted.setTemporary(attachment.isTemporary());
+                fitted.setTransparent(attachment.isTransparent());
+                encodeToBase64(fitted);
+                return fitted;
+            }
+            catch (IOException e) {
+                throw new CompletionException(e);
+            }
+        }, IoExecutor.get());
     }
 
     /**
@@ -214,6 +287,7 @@ public class ImageAttachmentService {
             try {
                 AttachedImage attachment = createAttachment(file, maxFileSize);
                 encodeToBase64(attachment);
+                attachment.setTransparent(isTransparent(attachment.getImageFile()));
                 return attachment;
             } catch (Exception e) {
                 logger.error("Failed to create attachment for {}", file.getName(), e);

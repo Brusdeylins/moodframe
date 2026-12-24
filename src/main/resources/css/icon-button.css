@@ -91,3 +91,10 @@
 .text-danger-hover:hover {
     -color-button-fg: -color-danger-fg;
 }
+
+/*  Selected text in every input field: the strong accent color of the theme with its text color, as the translucent
+    one of the theme hardly shows on a dark field  */
+.text-input {
+    -color-input-bg-highlight: -color-accent-emphasis;
+    -color-input-fg-highlight: -color-fg-emphasis;
+}

@@ -62,7 +62,7 @@ class BusyCircleTest {
         waitUntil(() -> onFx(circle::isShowing));
         ProgressIndicator shown = onFx(() -> (ProgressIndicator) area.getChildren().get(0));
         assertTrue(onFx(shown::isIndeterminate));
-        assertEquals(16.0, onFx(shown::getMaxWidth));
+        assertEquals(BusyCircle.SIZE, onFx(shown::getMaxWidth));
 
         /*  ended right after it appeared: it stays the minimum time, then goes  */
         onFx(() -> {

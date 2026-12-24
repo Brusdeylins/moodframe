@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -192,6 +193,54 @@ class MultiImageAttachmentPanelTest {
             panel.dispose();
             return null;
         });
+    }
+
+    /** A transparent PNG above 10 MB stays a PNG and lands in its slot with Gemini, which takes 20 MB. */
+    @Test
+    void aLargeTransparentPngIsAttachedForGemini() throws Exception {
+        BufferedImage cutOut = new BufferedImage(1800, 1800, BufferedImage.TYPE_INT_ARGB);
+        Random random = new Random(1);
+        for (int y = 0; y < cutOut.getHeight(); y++)
+            for (int x = 0; x < cutOut.getWidth(); x++)
+                cutOut.setRGB(x, y, random.nextInt());
+        File file = tempDir.resolve("large-cut-out.png").toFile();
+        ImageIO.write(cutOut, "png", file);
+        assertTrue(file.length() > ImageAttachmentService.DEFAULT_MAX_FILE_SIZE, "size " + file.length());
+        MultiImageAttachmentPanel panel = onFx(() -> {
+            MultiImageAttachmentPanel created = new MultiImageAttachmentPanel();
+            created.setAttachmentService(new ImageAttachmentService());
+            created.setCurrentModel(GenerationModel.NANO_BANANA3_1K);
+            return created;
+        });
+
+        assertTrue(onFx(() -> panel.attachImageToSlot(0, file)).get(20, TimeUnit.SECONDS));
+        assertEquals(List.of(file), onFx(() -> files(panel)));
+        assertEquals("image/png", onFx(() -> panel.getAttachedImages().get(0).getMimeType()));
+
+        /*  FLUX takes 10 MB: a smaller copy, still transparent; back at Gemini the original is sent again  */
+        switchModel(panel, GenerationModel.FLUX2_PRO);
+        AttachedImage small = onFx(() -> panel.getAttachedImages().get(0));
+        assertEquals(file, small.getSourceFile());
+        assertTrue(small.getImageFile().length() <= ImageAttachmentService.DEFAULT_MAX_FILE_SIZE,
+                "size " + small.getImageFile().length());
+        assertEquals("image/png", small.getMimeType());
+        assertTrue(small.isReadyForTransmission());
+        switchModel(panel, GenerationModel.NANO_BANANA3_1K);
+        assertEquals(List.of(file), onFx(() -> files(panel)));
+        onFx(() -> {
+            panel.dispose();
+            return null;
+        });
+    }
+
+    /*  chooses a model and waits until the images fit it  */
+    private static void switchModel(MultiImageAttachmentPanel panel, GenerationModel model) throws Exception {
+        onFx(() -> {
+            panel.setCurrentModel(model);
+            return null;
+        });
+        onFx(() -> null);
+        waitUntil(() -> onFx(() -> !panel.isBusy()));
     }
 
     /**

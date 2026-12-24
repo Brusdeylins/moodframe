@@ -190,7 +190,10 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
 
         // Update max images when model changes
         addSubscription(Subscription.of(currentModel, (obs, oldVal, newVal) -> {
-            Platform.runLater(() -> updateMaxImagesForModel(newVal));
+            Platform.runLater(() -> {
+                updateMaxImagesForModel(newVal);
+                refitImages();
+            });
         }));
         addSubscription(Subscription.of(busy, (obs, wasBusy, isBusy) -> updatePasteButtonState()));
     }
@@ -426,9 +429,17 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
                     attachment.setSavedImageId(savedImageId);
                     attachment.setTemporary(attachment.isTemporary() || temporary);
                     setImageAtSlot(imageSlots.indexOf(slot), attachment);
+
+                    /*  the model may have changed meanwhile  */
+                    refitImages();
                 }
-                else if (attachment != null)
+                else if (attachment != null) {
+                    if (current) {
+                        logger.warn("Invalid attachment: {}", attachment);
+                        report(I18nManager.getText("generation.error.attachment", attachment.getFileName()));
+                    }
                     DiskWorker.get().execute(() -> attachmentService.discard(attachment));
+                }
                 span.end();
                 attached.complete(valid && current);
             }));
@@ -609,6 +620,40 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
         headerBox.getChildren().addAll(headerBox.getChildren().indexOf(pasteButton), List.of(actions));
     }
 
+    /*  Makes the images anew for the file size limit of the chosen model, of the images as imported; the panel is
+        busy meanwhile, so nothing too large is sent. An image that cannot be made to fit goes with a message  */
+    private void refitImages() {
+        long maxFileSize = getCurrentMaxFileSize();
+        for (ImageSlot slot : List.copyOf(imageSlots)) {
+            AttachedImage image = slot.attachment();
+            if (image == null || slot.isLoading() || !attachmentService.needsRefit(image, maxFileSize))
+                continue;
+            Span span = enterBusy();
+            slot.setLoading(true, false);
+            attachmentService.refitAsync(image, maxFileSize)
+                .whenComplete((AttachedImage fitted, Throwable failure) -> Platform.runLater(() -> {
+                    if (span.dropped())
+                        return;
+                    slot.setLoading(false);
+                    if (imageSlots.contains(slot) && slot.attachment() == image) {
+                        if (failure != null) {
+                            logger.error("Failed to fit the image to {} bytes: {}", maxFileSize, image, failure);
+                            removeSlot(slot);
+                            report(ImageInput.message(failure));
+                        }
+                        else {
+                            fitted.setSavedImageId(image.getSavedImageId());
+                            setImageAtSlot(imageSlots.indexOf(slot), fitted);
+                        }
+                    }
+
+                    /*  the model may have changed once more  */
+                    refitImages();
+                    span.end();
+                }));
+        }
+    }
+
     /**
      * Sets an image at a specific slot.
      */
@@ -726,9 +771,11 @@ public class MultiImageAttachmentPanel extends ManagedComponent {
                 .filter(img -> img != null)
                 .toList();
 
-        /*  A file MoodFrame wrote for an image (converted or pasted) goes once no slot holds the image any more  */
+        /*  A file MoodFrame wrote for an image (converted or pasted) goes once no slot holds the image any more, also
+            not made anew for another limit  */
         for (AttachedImage released : held)
-            if (released.isTemporary() && validImages.stream().noneMatch((AttachedImage image) -> image == released))
+            if (released.isTemporary() && validImages.stream().noneMatch((AttachedImage image) -> image
+                    .getSourceFile().equals(released.getSourceFile())))
                 DiskWorker.get().execute(() -> attachmentService.discard(released));
         held = validImages;
         if (onImagesChanged != null) {

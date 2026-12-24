@@ -141,6 +141,16 @@ final class ProviderParameters {
         return geminiAdvancedFeaturesSection != null ? geminiAdvancedFeaturesSection.isTransparentBackground() : null;
     }
 
+    /**
+     * Lets the transparent background follow the attached image.
+     *
+     * @param transparent whether the image attached as the only one is transparent
+     */
+    void followImage(boolean transparent) {
+        if (geminiAdvancedFeaturesSection != null)
+            geminiAdvancedFeaturesSection.followImage(transparent);
+    }
+
     /** Shows the switches of Gemini in the current language. */
     void updateTexts() {
         if (geminiAdvancedFeaturesSection != null)

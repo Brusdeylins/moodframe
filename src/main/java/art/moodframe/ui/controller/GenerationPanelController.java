@@ -699,9 +699,8 @@ public class GenerationPanelController {
     }
 
     /**
-     * Remembers the choices of the group. Another model also clears the attachments if it takes no images or its
-     * provider takes smaller files (the attachments were shrunk to the limit of the former one), shows its fields and
-     * tells the window.
+     * Remembers the choices of the group. Another model also clears the attachments if it takes no images (the panel
+     * fits them to the file size limit of its provider otherwise), shows its fields and tells the window.
      */
     private void setupPersistenceListeners() {
         modelComboBox.valueProperty().addListener((obs, oldVal, newVal) -> {
@@ -714,7 +713,7 @@ public class GenerationPanelController {
                         config.generation().setDefaultModel(GenerationModel.openAiModelId(newVal) != null
                                 ? newVal : model.getDisplayName());
 
-                    if (previousModel != null && !takesAttachmentsOf(model, previousModel) && attachments.clearAll())
+                    if (previousModel != null && !model.supportsImageAttachment() && attachments.clearAll())
                         status.error(I18nManager.getText("status.attachments.cleared.provider"));
                 }
                 updateParameterVisibility(model);
@@ -747,12 +746,6 @@ public class GenerationPanelController {
             if (newVal != null && config != null)
                 config.generation().setDefaultGeminiThinkingLevel(newVal.toLowerCase());
         });
-    }
-
-    /*  whether a model takes the images attached for another: it takes images, and files as large  */
-    private static boolean takesAttachmentsOf(GenerationModel model, GenerationModel previous) {
-        return model.supportsImageAttachment()
-                && model.getProvider().getMaxFileSize() >= previous.getProvider().getMaxFileSize();
     }
 
     /**
@@ -1137,6 +1130,11 @@ public class GenerationPanelController {
                 filterModelsByImageCount(imageCount);
                 updateCostDisplay();
                 updateGenerationSummary();
+            }
+
+            @Override
+            public void onlyImageChanged(boolean transparent) {
+                parameters.followImage(transparent);
             }
 
             @Override

@@ -190,7 +190,8 @@ public class McpServer {
                         + "and images, moods, building blocks, frames, favorites, the trash) and generates images in "
                         + "a chat. Standard entries can only be read, deleting moves to the trash. generate, cut_out "
                         + "and upscale cost money at the provider: preview_generation resp. preview_image_action tells "
-                        + "the cost first.");
+                        + "the cost first. A transparent background needs a model and a parameter of its own, see "
+                        + "generate.");
                 return success(id, result);
             }
             case "ping" -> {

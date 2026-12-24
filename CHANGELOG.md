@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.12 (2026-12-24)
+
+### FEATURE
+- MCP: `generate` and `get_capabilities` tell which of the models to choose from make a transparent background and how
+  (`transparentBackground`, not the prompt), or that it needs a key of Google Gemini; the errors of a model without it
+  and of a model whose provider has no key tell the same
+
+### IMPROVEMENT
+- A transparent image attached as the only one switches "Transparent background" on for Nano Banana 3, and off again
+  once it is gone; a saved image (e.g. a logo) does not, and the switch can still be changed
+- The progress circle of an attached image is larger, replaces the hint of the empty square and stays until the image
+  shows
+- The attachment keeps the original image: another model makes the copy to send anew of it, within the limit of its
+  provider (FLUX 10 MB, Google Gemini 20 MB, OpenAI 50 MB), instead of removing the images or keeping a smaller copy
+
+### BUGFIX
+- Selected text in the input fields (prompt, chat, dialogs) shows clearly in all themes
+- A transparent image above 10 MB can be attached and sent with Google Gemini (up to 20 MB) and OpenAI (up to 50 MB)
+  instead of vanishing without a message; an attachment that cannot be used now shows one
+
 ## 2.1.11 (2026-12-11)
 
 ### BUGFIX
