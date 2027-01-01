@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 2.1.13 (2027-01-01)
+## 2.1.13 (2027-01-02)
 
 ### IMPROVEMENT
 - The Gemini settings tell that Nano Banana and Google Search need a Google project with billing enabled, with a link
