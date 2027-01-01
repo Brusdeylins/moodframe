@@ -187,6 +187,8 @@ API keys are entered in the settings and stored encrypted in `~/.moodframe/confi
 encryption is created per installation in `~/.moodframe/secret.key`. You can also pass keys as environment variables
 (`BFL_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`).
 
+Google Gemini needs a Google project with billing enabled: its free tier includes neither Nano Banana nor Google Search.
+
 ## Packaging
 
 Installers for macOS, Windows and Linux are built with [Conveyor](https://conveyor.hydraulic.dev) (`conveyor.conf`):

@@ -41,6 +41,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.RadioButton;
@@ -293,6 +294,8 @@ class SettingsDialogTest {
                 onFx(() -> this.<CheckBox>node("openaiProviderEnabledCheckBox").getText()));
         assertEquals(I18nManager.getText("settings.gemini.title"),
                 onFx(() -> this.<Label>node("geminiTitleLabel").getText()));
+        assertEquals(I18nManager.getText("settings.gemini.billing.link"),
+                onFx(() -> this.<Hyperlink>node("geminiBillingLink").getText()));
         assertEquals(I18nManager.getText("settings.openai.chat.label"),
                 onFx(() -> this.<Label>node("openaiChatLabel").getText()));
         assertEquals("Gemini-Anbieter aktivieren",

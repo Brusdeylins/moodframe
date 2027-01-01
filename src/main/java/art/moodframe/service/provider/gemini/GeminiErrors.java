@@ -3,6 +3,7 @@ package art.moodframe.service.provider.gemini;
 import art.moodframe.service.provider.ApiHttpException;
 import art.moodframe.service.provider.ProviderException;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -45,26 +46,66 @@ final class GeminiErrors {
      */
     static ApiHttpException http(int status, String body, Call call) {
         String message = apiMessage(body);
+        if (status == 429 && isFreeTier(body))
+            return ApiHttpException.localized(status, "gemini.error.quota.free");
+        if (status == 429 && call != Call.VIDEO_ANALYSIS)
+            return quota(status, body, message);
         return switch (call) {
             case VIDEO_ANALYSIS -> videoAnalysis(status, message);
             case CHAT -> ApiHttpException.localized(status, "brainstorm.error.http", status);
-            case OMNI -> status != 429 && status != 401 && status != 403 && message != null && !message.isEmpty()
+            case OMNI -> status != 401 && status != 403 && message != null && !message.isEmpty()
                     ? new ApiHttpException(status, message.length() > 300 ? message.substring(0, 300) + "..." : message)
                     : image(status, message);
             case IMAGE -> image(status, message);
         };
     }
 
+    /*  The free tier of a Google project, told by the quota id ("...-FreeTier") or metric ("..._free_tier_...")  */
+    private static boolean isFreeTier(String body) {
+        return body != null && (body.contains("FreeTier") || body.contains("free_tier"));
+    }
+
+    /*  An exceeded limit: that of the day, one with a time to wait, else the reason of Gemini  */
+    private static ApiHttpException quota(int status, String body, String message) {
+        if (body != null && body.contains("PerDay"))
+            return ApiHttpException.localized(status, "gemini.error.quota.day");
+        String delay = retryDelay(body);
+        if (delay != null)
+            return ApiHttpException.localized(status, "gemini.error.quota.delay", delay);
+        String text = message != null ? message : "";
+        int start = text.indexOf("Try again in");
+        int end = start >= 0 ? text.indexOf('.', start) : -1;
+        if (end > start)
+            return ApiHttpException.localized(status, "gemini.error.quota.retry", text.substring(start, end));
+        return text.isEmpty()
+                ? ApiHttpException.localized(status, "gemini.error.quota")
+                : ApiHttpException.localized(status, "gemini.error.quota.reason", shortMessage(text));
+    }
+
+    /*  The time to wait of the RetryInfo in the error details, like "55s", null if there is none  */
+    private static String retryDelay(String body) {
+        if (body == null || !body.contains("retryDelay"))
+            return null;
+        try {
+            JSONObject error = new JSONObject(body).optJSONObject("error");
+            JSONArray details = error != null ? error.optJSONArray("details") : null;
+            for (int i = 0; details != null && i < details.length(); i++) {
+                JSONObject detail = details.optJSONObject(i);
+                String delay = detail != null ? detail.optString("retryDelay", "") : "";
+                if (!delay.isEmpty())
+                    return delay;
+            }
+        } catch (JSONException e) {
+            logger.debug("Could not parse the retry delay of a Gemini error response", e);
+        }
+        return null;
+    }
+
     /*  An image generation: quota, key, model and request problems by status and the text of the API  */
     private static ApiHttpException image(int status, String message) {
         String text = message != null ? message : "";
-        if (status == 429 || text.contains("quota")) {
-            int start = text.indexOf("Try again in");
-            int end = start >= 0 ? text.indexOf('.', start) : -1;
-            return end > start
-                    ? ApiHttpException.localized(status, "gemini.error.quota.retry", text.substring(start, end))
-                    : ApiHttpException.localized(status, "gemini.error.quota");
-        }
+        if (text.contains("quota"))
+            return quota(status, null, message);
         if (status == 401 || status == 403)
             return ApiHttpException.localized(status, "gemini.error.auth");
         if (status == 404)

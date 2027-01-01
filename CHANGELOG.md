@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.13 (2027-01-01)
+
+### IMPROVEMENT
+- The Gemini settings tell that Nano Banana and Google Search need a Google project with billing enabled, with a link
+  to set it up
+- An exceeded limit of Google Gemini (HTTP 429) tells its cause in the connection test, the brainstorm and the
+  generation: a project on the free tier, the daily limit, the time to wait, or the reason of Google
+- The result of the Gemini connection test wraps instead of being cut off
+
 ## 2.1.12 (2026-12-24)
 
 ### FEATURE

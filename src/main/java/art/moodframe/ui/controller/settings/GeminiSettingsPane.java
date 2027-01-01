@@ -3,11 +3,13 @@ package art.moodframe.ui.controller.settings;
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.model.ApiProvider;
 import art.moodframe.service.provider.validation.ApiProviderValidator;
+import art.moodframe.ui.support.SystemOpen;
 import art.moodframe.util.I18nManager;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextInputControl;
@@ -26,10 +28,17 @@ public class GeminiSettingsPane implements SettingsSection {
 
     private static final Logger logger = LoggerFactory.getLogger(GeminiSettingsPane.class);
 
+    /** The projects of Google AI Studio with their billing tier, where the billing is set up. */
+    private static final String BILLING_URL = "https://aistudio.google.com/projects";
+
     @FXML
     private Label geminiTitleLabel;
     @FXML
     private Label geminiDescriptionLabel;
+    @FXML
+    private Label geminiBillingLabel;
+    @FXML
+    private Hyperlink geminiBillingLink;
     @FXML
     private PasswordField geminiApiKeyField;
     @FXML
@@ -146,6 +155,8 @@ public class GeminiSettingsPane implements SettingsSection {
     public void relabel() {
         geminiTitleLabel.setText(I18nManager.getText("settings.gemini.title"));
         geminiDescriptionLabel.setText(I18nManager.getText("settings.gemini.description"));
+        geminiBillingLabel.setText(I18nManager.getText("settings.gemini.billing"));
+        geminiBillingLink.setText(I18nManager.getText("settings.gemini.billing.link"));
         geminiApiKeyInputControl.setPromptText(I18nManager.getText("settings.gemini.key.placeholder"));
         showGeminiApiKeyButton.setTooltip(new Tooltip(I18nManager.getText("settings.gemini.key.toggle.tooltip")));
         testGeminiConnectionButton.setText(I18nManager.getText("settings.gemini.test"));
@@ -169,6 +180,12 @@ public class GeminiSettingsPane implements SettingsSection {
         } catch (Exception e) {
             logger.error("Failed to toggle Gemini API key visibility", e);
         }
+    }
+
+    /** Opens the page of Google where the billing of a project is set up. */
+    @FXML
+    private void onGeminiBilling() {
+        SystemOpen.browse(BILLING_URL);
     }
 
     /** Tests the typed key; it is saved with "Save". */

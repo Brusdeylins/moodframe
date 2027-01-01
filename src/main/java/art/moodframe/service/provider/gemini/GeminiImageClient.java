@@ -62,12 +62,12 @@ final class GeminiImageClient {
                 }
                 logger.warn("Gemini API connection test failed with status: {} - {}", response.code(),
                         response.message());
-                if (response.body() != null)
-                    logger.debug("Gemini API error response: {}", response.body().string());
+                String body = response.body() != null ? response.body().string() : "";
+                logger.debug("Gemini API error response: {}", body);
 
                 /*  Only a definite answer (HTTP 400, 401, 403, 404) decides, any other failure is transient  */
                 if (!ApiHttpException.isDefinite(response.code()))
-                    throw ApiHttpException.localized(response.code(), "brainstorm.error.http", response.code());
+                    throw GeminiErrors.http(response.code(), body, GeminiErrors.Call.CHAT);
                 return false;
             } catch (java.io.IOException e) {
                 logger.error("Gemini API connection test failed with exception", e);
