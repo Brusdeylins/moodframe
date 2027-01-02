@@ -52,6 +52,7 @@ import art.moodframe.service.brainstorm.BrainstormService;
 import art.moodframe.service.brainstorm.BrainstormSessions;
 import art.moodframe.service.brainstorm.BrainstormTools;
 import art.moodframe.service.brainstorm.MoodAnalysisService;
+import art.moodframe.service.brainstorm.VideoAnalysisService;
 import art.moodframe.service.brainstorm.YouTubeInfoService;
 import art.moodframe.service.chat.ChatFileService;
 import art.moodframe.service.chat.ChatHistoryService;
@@ -528,7 +529,7 @@ public class MoodframeApplication extends Application {
             return new McpService(config, McpTools.all(config, chats, moods, blocks, colors, frames, favorites,
                     savedImages, services.getService(BrainstormSessions.class), trash, events,
                     services.getService(GenerationService.class), services.getService(MoodAnalysisService.class),
-                    services.getService(ThumbnailManager.class)));
+                    services.getService(ThumbnailManager.class), services.getService(VideoAnalysisService.class)));
         });
     }
 
@@ -540,6 +541,12 @@ public class MoodframeApplication extends Application {
         services.registerProvider(MoodAnalysisService.class,
                 () -> new MoodAnalysisService(services.getService(GeminiApiService.class),
                         services.getService(OpenAiApiService.class), config));
+
+        /*  The lookup of the YouTube videos, which keeps what it found, and the analysis of a video by Gemini  */
+        services.registerProvider(YouTubeInfoService.class, () -> new YouTubeInfoService(config));
+        services.registerProvider(VideoAnalysisService.class,
+                () -> new VideoAnalysisService(services.getService(GeminiApiService.class),
+                        services.getService(YouTubeInfoService.class)));
 
         /*  The stored sessions with their one queue, for the brainstorm windows and the MCP tools, which read them  */
         services.registerProvider(BrainstormSessions.class,
@@ -554,7 +561,8 @@ public class MoodframeApplication extends Application {
             BrainstormLibrary library = new BrainstormLibrary(services.getService(MoodService.class),
                     services.getService(FrameService.class), services.getService(FavoriteService.class),
                     services.getService(SavedImageService.class));
-            BrainstormTools tools = new BrainstormTools(gemini, new YouTubeInfoService(config), library);
+            BrainstormTools tools = new BrainstormTools(gemini, services.getService(YouTubeInfoService.class),
+                    library);
             return () -> new BrainstormService(sessions, models, tools);
         });
     }

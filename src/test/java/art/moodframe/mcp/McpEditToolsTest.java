@@ -151,7 +151,7 @@ class McpEditToolsTest {
         GenerationService generation = new GenerationService(config, chats, moods, provider,
                 MockProviders.preparing(config), Runnable::run);
         tools = McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, null, trash,
-                events, generation, new MoodAnalysisService(null, null, config), null);
+                events, generation, new MoodAnalysisService(null, null, config), null, null);
     }
 
     @AfterAll
@@ -728,7 +728,7 @@ class McpEditToolsTest {
         McpTools gemini = McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, null,
                 new TrashCenter(), new LibraryEvents(), new GenerationService(config, chats, moods, provider,
                         MockProviders.preparing(config), Runnable::run), new MoodAnalysisService(null, null, config),
-                null);
+                null, null);
         GenerationModel model = GenerationModel.NANO_BANANA3_1K;
         String order = "\"prompt\":\"a harbor\",\"model\":\"" + model.name() + "\",\"count\":1,\"params\":";
         String chatId = call("create_chat", "{\"name\":\"Search\"}").path("id").asText();
@@ -840,7 +840,7 @@ class McpEditToolsTest {
         return McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, null,
                 new TrashCenter(), new LibraryEvents(), new GenerationService(config, chats, moods, provider,
                         MockProviders.preparing(config), Runnable::run), new MoodAnalysisService(null, null, config),
-                null);
+                null, null);
     }
 
     /*  the result of a call of own tools, which must succeed  */

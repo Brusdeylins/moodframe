@@ -277,7 +277,8 @@ takes the registered library services, so an import reaches the main window; `Th
 the shared `BrainstormSessions` (the stored sessions and the queue of each session), `BrainstormModels` (the
 language model of a session) and `BrainstormTools` (the tools of the assistant, with the one `YouTubeInfoService` and
 the `BrainstormLibrary` on the moods, frames, favorites and saved images). The MCP tools `list_brainstorms` and
-`get_brainstorm` (`mcp.BrainstormReadTools`) only read the same `BrainstormSessions`.
+`get_brainstorm` (`mcp.BrainstormReadTools`) only read the same `BrainstormSessions`. `VideoAnalysisService` lets Gemini
+watch a YouTube video, for the `BrainstormTools` and the MCP tool `analyze_video` (`mcp.VideoTools`).
 `RequestResponseManager` takes its infrastructure: the `ChatEntryTracker` on the store thread of the one
 `GenerationWorkers`, the `ImageFileStore` with a download client of the one registered `net.HttpClients`, and the
 I/O executor; it builds its flows (`JobPollingFlow`, `SynchronousImageFlow`, `VideoFlow`) on them.

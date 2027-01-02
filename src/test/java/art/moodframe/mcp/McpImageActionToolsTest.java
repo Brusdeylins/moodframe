@@ -139,7 +139,7 @@ class McpImageActionToolsTest {
         return McpTools.all(config, chats, moods, TestLibraryServices.blocks(events),
                 TestLibraryServices.palettes(events), TestLibraryServices.frames(events),
                 TestLibraryServices.favorites(events), TestLibraryServices.savedImages(tempDir.resolve("saved"), events),
-                null, new TrashCenter(), events, generation, new MoodAnalysisService(null, null, config), thumbnails);
+                null, new TrashCenter(), events, generation, new MoodAnalysisService(null, null, config), thumbnails, null);
     }
 
     /*  ===== Calls and images =====  */

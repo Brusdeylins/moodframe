@@ -110,6 +110,9 @@ The tools:
   "Lighthouse series 2026-11-16 17.36.17.png".
 - **Brainstorms:** `list_brainstorms` and `get_brainstorm` read a brainstorm with its messages, its checked facts and
   its draft, so you can go on with it in Claude; they change nothing in the Brainstorm window.
+- **Videos:** `analyze_video` lets Gemini watch a public YouTube video, or a part of it, and answers a question about it
+  with the facts and their times (one paid request at Google). It needs a Google Gemini account in MoodFrame and tells
+  so if its API key is missing.
 - **Download:** `download_image` copies an image or video like the download button, into `~/Downloads` or another
   folder, numbered if the name is taken; the status bar tells the download.
 - **Chats:** `create_chat`, `rename_chat`, `delete_chat`, `delete_entry`, `delete_image` and `cancel_generation` manage
