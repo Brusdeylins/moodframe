@@ -1,7 +1,7 @@
 # Maintainer: Matthias Brusdeylins
 
 pkgname=moodframe-bin
-pkgver=2.1.14
+pkgver=2.1.15
 pkgrel=1
 pkgdesc='Desktop studio for AI images: FLUX, Nano Banana, OpenAI and any compatible image API in one app'
 arch=('x86_64')
@@ -18,7 +18,7 @@ source=("https://moodframe.art/download/moodframe-${pkgver}-linux-amd64.tar.gz"
         'moodframe.desktop'
         'LICENSE'
         'THIRD-PARTY-NOTICES.md')
-sha256sums=('bdb727b15aa0bff09f7aca030685634058d7720963167cd095c9bcb2d44f441f'
+sha256sums=('cf0ae5ad128ea69ca5a3ea5e8441d40dd3a38828298989944dfa1a7b01e0af86'
             'cb52ddf8c995bd19dbeef69d2c8f26d57a943633529013dcb9d349db7662e0f2'
             'ac0a22782f6fb9934adc1327e08b410d298b0229f947ae0d70b5422c2d9fc6f1'
             '08660a8da5cc3e2a9773a3b952e0a4f25ddb6645db38cba46de18ee40ff0a4e2')

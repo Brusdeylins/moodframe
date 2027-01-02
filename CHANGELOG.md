@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.1.15 (2027-01-02)
 
 ### FEATURE
 - MCP: `analyze_video` lets Google Gemini watch a public YouTube video, or a part of it, and returns the answer to a
