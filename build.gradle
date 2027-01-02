@@ -48,7 +48,7 @@ interface ExecAccess {
 def execOperations = objects.newInstance(ExecAccess).exec
 
 group = 'art.moodframe'
-version = '2.1.16'
+version = '2.1.17'
 description = 'MoodFrame - desktop studio for AI image generation'
 
 java {
