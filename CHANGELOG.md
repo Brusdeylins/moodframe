@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### IMPROVEMENT
+- The full view needs far less CPU while the colors of its frame turn; all animations now run at the rate of the
+  screen instead of as fast as possible
+
 ## 2.1.17 (2027-01-02)
 
 ### FEATURE

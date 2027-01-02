@@ -936,9 +936,6 @@ public class MoodframeApplication extends Application {
         // Enable vsync for smooth animations (prevent screen tearing)
         System.setProperty("prism.vsync", "true");
 
-        // Optimize for scrolling and animation performance
-        System.setProperty("javafx.animation.fullspeed", "true");
-
         // Enable aggressive GPU caching for better performance
         System.setProperty("prism.allowhidpi", "true");
 

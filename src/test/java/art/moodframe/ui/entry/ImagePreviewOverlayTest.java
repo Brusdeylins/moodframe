@@ -823,6 +823,34 @@ class ImagePreviewOverlayTest {
         }
     }
 
+    /**
+     * The colors turn in few steps, as each one paints the glow anew: 15 per second, not one with every pulse.
+     */
+    @Test
+    void theFrameTurnsInFewSteps() throws Exception {
+        PreviewFrame frame = new PreviewFrame();
+        java.util.Set<Double> phases = new java.util.HashSet<>();
+        javafx.animation.AnimationTimer everyPulse = new javafx.animation.AnimationTimer() {
+            @Override
+            public void handle(long now) {
+                phases.add(frame.getPhase());
+            }
+        };
+        onFxThread(() -> {
+            everyPulse.start();
+            frame.setRunning(true);
+            return null;
+        });
+        Thread.sleep(2000);
+        int steps = onFxThread(() -> {
+            everyPulse.stop();
+            frame.setRunning(false);
+            return phases.size();
+        });
+        assertTrue(steps > 5, "the colors turn: " + steps);
+        assertTrue(steps < 50, "about 30 steps in 2 seconds: " + steps);
+    }
+
     @Test
     void switchedOffInTheSettingsTheFrameStandsStill() throws Exception {
         Path image = image(dir, "image.png", 640, 480, 0xffffff);

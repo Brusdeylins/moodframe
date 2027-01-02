@@ -34,6 +34,9 @@ public class PreviewFrame extends Group {
     private static final double GLOW_OPACITY = 0.5;
     private static final Duration ROUND = Duration.seconds(20.0);
 
+    /*  A step changes a color by 3 of 255 levels at most, so more steps per second only cost CPU and GPU  */
+    private static final double STEPS_PER_SECOND = 15.0;
+
     /**
      * How far line and glow reach outside the framed bounds, in pixels.
      */
@@ -70,7 +73,7 @@ public class PreviewFrame extends Group {
         setVisible(false);
 
         /*  The phase runs linearly from 0 to 1 and starts over, where 1 looks exactly like 0  */
-        rotation = new Timeline(
+        rotation = new Timeline(STEPS_PER_SECOND,
                 new KeyFrame(Duration.ZERO, new KeyValue(phase, 0.0, Interpolator.LINEAR)),
                 new KeyFrame(ROUND, new KeyValue(phase, 1.0, Interpolator.LINEAR)));
         rotation.setCycleCount(Animation.INDEFINITE);
