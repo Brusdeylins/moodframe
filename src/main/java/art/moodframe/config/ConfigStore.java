@@ -262,6 +262,13 @@ class ConfigStore {
         try (FileOutputStream fos = new FileOutputStream(temp.toFile())) {
             properties.store(fos, "MoodFrame Configuration");
             fos.getFD().sync();
+        } catch (IOException e) {
+            logger.error("Failed to save the configuration to {}", configPath, e);
+            return;
+        }
+
+        /*  Move only after the stream is closed: Windows does not rename a file that is still open  */
+        try {
             Files.move(temp, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             logger.error("Failed to save the configuration to {}", configPath, e);

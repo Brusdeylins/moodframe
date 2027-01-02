@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### BUGFIX
+- Windows: the settings and the API keys are saved again; every save failed there, as the new `config.properties` was
+  put in place while it was still open, so all changes were lost on exit
+
 ## 2.1.15 (2027-01-02)
 
 ### FEATURE
