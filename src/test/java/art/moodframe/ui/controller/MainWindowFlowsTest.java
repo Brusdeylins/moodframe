@@ -158,6 +158,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1963,6 +1964,45 @@ class MainWindowFlowsTest {
         assertEquals("a lighthouse in a storm, wide angle", prompt().getText());
         assertEquals(model, controller.generationPanel().modelItem());
         assertEquals(0, generations.get(), "nothing went to a provider");
+    }
+
+    /*  the open brainstorm windows  */
+    private static List<BrainstormDialog> openBrainstorms() throws Exception {
+        return onFx(() -> Window.getWindows().stream()
+                .filter((window) -> window instanceof BrainstormDialog && window.isShowing())
+                .map(BrainstormDialog.class::cast).toList());
+    }
+
+    /**
+     * The brainstorm is a window of its own beside the main window: the button brings the open one back, also when it
+     * is minimized, opens a new one once it was closed, and the brainstorm closes with the main window.
+     */
+    @Test
+    void theBrainstormIsOneWindowBesideTheMainWindow() throws Exception {
+        open(createChat("Ideas"));
+        config.accounts().setValidated(ApiProvider.GOOGLE_GEMINI, true);
+        config.accounts().setChatOk(ApiProvider.GOOGLE_GEMINI, true);
+        config.accounts().setWebSearch(ApiProvider.GOOGLE_GEMINI, true);
+        onFxThread(controller::refreshApiKeyStatus);
+
+        onFxThread(() -> brainstormButton().fire());
+        BrainstormDialog first = openBrainstorms().getFirst();
+        assertEquals(javafx.stage.Modality.NONE, first.getModality(), "the main window stays usable");
+        assertNull(first.getOwner(), "an owned window would always lie in front of the main window");
+
+        onFxThread(() -> first.setIconified(true));
+        onFxThread(() -> brainstormButton().fire());
+        assertEquals(List.of(first), openBrainstorms(), "the open window comes back, no second one opens");
+        assertFalse(first.isIconified());
+
+        onFxThread(first::close);
+        onFxThread(() -> brainstormButton().fire());
+        List<BrainstormDialog> reopened = openBrainstorms();
+        assertEquals(1, reopened.size());
+        assertNotSame(first, reopened.getFirst(), "a closed window is not shown again");
+
+        onFxThread(stage::hide);
+        assertEquals(List.of(), openBrainstorms(), "the brainstorm closes with the main window");
     }
 
     /**

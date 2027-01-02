@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Tells what the user can do where JavaFX Media cannot play videos under Linux: JavaFX 23 needs the ffmpeg library
+ * Tells what the user can do where JavaFX Media cannot play videos under Linux: JavaFX 25 needs the ffmpeg library
  * libavcodec in a version from {@link #MIN_LIBAVCODEC} to {@link #MAX_LIBAVCODEC}, which newer distributions no
  * longer bring. The remedy follows from the distribution in {@code /etc/os-release} and the libavcodec found.
  *
@@ -27,10 +27,10 @@ public final class VideoRemedy {
 
     private static final Logger logger = LoggerFactory.getLogger(VideoRemedy.class);
 
-    /** The oldest libavcodec JavaFX 23 can play videos with under Linux. */
+    /** The oldest libavcodec JavaFX 25 can play videos with under Linux. */
     public static final int MIN_LIBAVCODEC = 54;
 
-    /** The newest libavcodec JavaFX 23 can play videos with under Linux. */
+    /** The newest libavcodec JavaFX 25 can play videos with under Linux. */
     public static final int MAX_LIBAVCODEC = 61;
 
     static final Path OS_RELEASE = Path.of("/etc/os-release");

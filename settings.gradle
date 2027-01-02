@@ -6,6 +6,11 @@ pluginManagement {
     }
 }
 
+// Downloads the JDK of the toolchain if the computer has none
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 rootProject.name = 'moodframe'
 
 // Dependency resolution management

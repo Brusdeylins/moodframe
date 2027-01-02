@@ -41,6 +41,17 @@ class MediaSupportTest {
         assertTrue(MediaSupport.missingSupport(new CompletionException(unsupported)));
     }
 
+    /**
+     * Without the native libraries of JavaFX Media, as under Windows on ARM, the first try ends in an
+     * UnsatisfiedLinkError, every further one in a NoClassDefFoundError.
+     */
+    @Test
+    void missingNativeLibrariesMeanMissingSupport() {
+        assertTrue(MediaSupport.missingSupport(new UnsatisfiedLinkError("no glib-lite in java.library.path")));
+        assertTrue(MediaSupport.missingSupport(new CompletionException(new NoClassDefFoundError(
+                "Could not initialize class com.sun.media.jfxmediaimpl.NativeMediaManager"))));
+    }
+
     @Test
     void errorsOfTheFileAreNotMissingSupport(@TempDir Path dir) throws Exception {
         MediaException missing = assertThrows(MediaException.class,

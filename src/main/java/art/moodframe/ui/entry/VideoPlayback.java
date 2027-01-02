@@ -254,7 +254,8 @@ final class VideoPlayback {
 
             logger.info("Video loaded for playback: {}", videoFile.getName());
 
-        } catch (Exception e) {
+        /*  A LinkageError where JavaFX Media has no native libraries: Windows on ARM  */
+        } catch (Exception | LinkageError e) {
             showFallback(videoFile, e);
         }
     }

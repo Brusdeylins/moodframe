@@ -1,6 +1,6 @@
 # MoodFrame Architecture
 
-MoodFrame is a JavaFX 23 desktop application (Java 21, one JPMS module `art.moodframe`). It generates images and
+MoodFrame is a JavaFX 25 desktop application (Java 25, one JPMS module `art.moodframe`). It generates images and
 videos with FLUX (BFL), Gemini and OpenAI and keeps chats, moods, frames and building blocks in a local SQLite
 library under `~/.moodframe`. This document describes the layers, the threading model, how services find each other,
 the persistence and the main decisions. The `package-info.java` of each package lists its main classes.
@@ -398,6 +398,12 @@ runs the same `BrainstormResultForm.adopt` as the button, on the form as it is s
 way, but the window stays open: the dialog hands the values and the number of images to its `Generator`, the main
 window, which builds the order with `ui.controller.BrainstormOrder` instead of setting its fields, so one image leaves
 nothing behind for the next; a new building block goes into the list of the user only with "Adopt".
+
+The dialog is a window of its own, neither modal nor owned by the main window, as an owned window always lies in front
+of its owner. The main window keeps the one open dialog: its button brings that one to the front, and closing the main
+window closes it. The moods, blocks, frames, saved images and choices the chat and the form know are those of the
+moment it opened; "Adopt" and the background generation apply them to the main window as it is then, and leave out what
+was deleted meanwhile.
 
 ## Folders and settings
 

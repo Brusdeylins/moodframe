@@ -6,8 +6,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Remembers for the session whether JavaFX Media can play videos on this system: under Linux it needs a plugin
- * matching the ffmpeg of the system, which JavaFX 23 brings only up to libavcodec 61. After the first error which
- * points at a missing plugin or codec, videos go straight to their fallback instead of failing one by one.
+ * matching the ffmpeg of the system, which JavaFX 25 brings only up to libavcodec 61, and for Windows on ARM there is
+ * no native part of JavaFX Media at all. After the first error which points at a missing plugin, codec or native
+ * library, videos go straight to their fallback instead of failing one by one.
  *
  * @since 2.1.0
  */
@@ -49,13 +50,14 @@ public final class MediaSupport {
         }
     }
 
-    /*  An unsupported media, but not due to its file, or no player at all, anywhere in the chain of causes  */
+    /*  An unsupported media, but not due to its file, no player or no native library at all, anywhere in the causes  */
     static boolean missingSupport(Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof MediaException media && media.getType() == MediaException.Type.MEDIA_UNSUPPORTED
                     && (media.getMessage() == null || !media.getMessage().contains(SIGNATURE)))
                 return true;
-            if (cause.getMessage() != null && cause.getMessage().contains(NO_PLAYER))
+            if (cause instanceof LinkageError
+                    || cause.getMessage() != null && cause.getMessage().contains(NO_PLAYER))
                 return true;
         }
         return false;

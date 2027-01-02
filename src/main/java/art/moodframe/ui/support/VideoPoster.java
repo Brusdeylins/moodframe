@@ -156,7 +156,7 @@ public final class VideoPoster {
                         });
                     }
                 });
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 result.completeExceptionally(e);
             }
         });

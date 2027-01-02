@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2.1.17 (2027-01-02)
+
+### FEATURE
+- Windows on ARM: MoodFrame runs natively there; the installer picks the right version. Videos open in the video player
+  of Windows, as JavaFX has no video support on this system
+
+### IMPROVEMENT
+- Brainstorm: the window no longer blocks the main window, both can be used side by side; the button "Brainstorm"
+  brings the open window back to the front
+- MoodFrame runs on Java 25 and JavaFX 25
+
 ## 2.1.16 (2027-01-02)
 
 ### BUGFIX

@@ -160,6 +160,9 @@ public class MainWindowController implements I18nChangeListener {
     private PanelGroups panelGroups;
     private CornerCloud cornerCloud;
 
+    /*  The open brainstorm window, null while there is none  */
+    private BrainstormDialog brainstormDialog;
+
     // Services
     private ApplicationConfig config;
     private ChatHistoryService chatHistory;
@@ -307,6 +310,10 @@ public class MainWindowController implements I18nChangeListener {
         if (disposed)
             return;
         disposed = true;
+
+        /*  A window of its own, which would keep the application running  */
+        if (brainstormDialog != null)
+            brainstormDialog.close();
         I18nManager.removeChangeListener(this);
         if (requests != null) {
             requests.removeEntryListener(entryListener);
@@ -783,9 +790,14 @@ public class MainWindowController implements I18nChangeListener {
     }
 
     /**
-     * Opens the brainstorm popup, a guided AI chat that develops the prompt and its settings.
+     * Opens the brainstorm window, a guided AI chat that develops the prompt and its settings, or brings the open one
+     * to the front.
      */
     private void onBrainstorm() {
+        if (brainstormDialog != null) {
+            brainstormDialog.bringToFront();
+            return;
+        }
         try {
             /*  The names stay as shown: the OpenAI models share one constant and differ only by their name  */
             List<String> modelNames = generationPanelController.modelItems().stream()
@@ -816,12 +828,14 @@ public class MainWindowController implements I18nChangeListener {
             BrainstormDialog.Groups groups = new BrainstormDialog.Groups(new MoodFramePanelController.Services(null,
                     blockService, colorService, moodService, frameService, favoriteService, null),
                     moodFramePanelController.selection());
-            Stage ownerStage = (Stage) mainBorderPane.getScene().getWindow();
-            BrainstormDialog dialog = new BrainstormDialog(ownerStage, config, brainstormService, brainstormContext,
+            Stage mainStage = (Stage) mainBorderPane.getScene().getWindow();
+            BrainstormDialog dialog = new BrainstormDialog(mainStage, config, brainstormService, brainstormContext,
                     generationPanelController.modelItem(), groups, this::applyBrainstormResult);
             dialog.setAdoptBlocked(generationPanelController::isAttaching);
             dialog.setGenerator(this::generateBrainstorm);
+            dialog.setOnHidden((event) -> brainstormDialog = null);
             dialog.show();
+            brainstormDialog = dialog;
         } catch (Exception e) {
             logger.error("Failed to open brainstorm dialog", e);
         }
@@ -853,6 +867,9 @@ public class MainWindowController implements I18nChangeListener {
         generationPanelController.attachSavedImages(result.savedImageIds());
         if (result.saveMood())
             moodFramePanelController.saveMoodAsNew();
+
+        /*  The window may lie behind others, as the brainstorm is a window of its own  */
+        ((Stage) mainBorderPane.getScene().getWindow()).toFront();
         inputBar.focusPrompt();
     }
 

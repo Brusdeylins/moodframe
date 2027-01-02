@@ -41,13 +41,22 @@ def getConveyorCommand() {
     }
 }
 
+// Runs the processes of the tasks (Gradle 9 has no Project.exec any more)
+interface ExecAccess {
+    @Inject ExecOperations getExec()
+}
+def execOperations = objects.newInstance(ExecAccess).exec
+
 group = 'art.moodframe'
 version = '2.1.16'
 description = 'MoodFrame - desktop studio for AI image generation'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(25)
+
+        /*  Conveyor bundles the runtime of the same vendor  */
+        vendor = JvmVendorSpec.ADOPTIUM
     }
 }
 
@@ -145,7 +154,10 @@ application {
         '--add-opens=javafx.base/com.sun.javafx.reflect=ALL-UNNAMED',
         '--add-opens=javafx.base/com.sun.javafx.beans=ALL-UNNAMED',
         '--add-opens=javafx.graphics/com.sun.javafx.stage=ALL-UNNAMED',
-        '--add-opens=javafx.controls/com.sun.javafx.scene.control=ALL-UNNAMED'
+        '--add-opens=javafx.controls/com.sun.javafx.scene.control=ALL-UNNAMED',
+
+        // JavaFX and SQLite load native libraries, which Java warns about without this
+        '--enable-native-access=ALL-UNNAMED,javafx.graphics,javafx.media'
     ]
 }
 
@@ -306,7 +318,7 @@ task packageApp {
     dependsOn 'jar', 'extractDependencies', 'createIntelMacDependencies'
     
     doLast {
-        exec {
+        execOperations.exec {
             commandLine getConveyorCommand(), 'make', 'app', '--overwrite'
             environment 'PATH', System.getenv('PATH')
         }
@@ -319,7 +331,7 @@ task packageSite {
     dependsOn 'jar', 'extractDependencies'
     
     doLast {
-        exec {
+        execOperations.exec {
             commandLine getConveyorCommand(), 'make', 'site', '--overwrite'
             environment 'PATH', System.getenv('PATH')
         }
@@ -367,7 +379,7 @@ task deployApp {
     }
     
     doLast {
-        exec {
+        execOperations.exec {
             commandLine getConveyorCommand(), 'make', 'app', '--overwrite'
             environment 'PATH', System.getenv('PATH')
         }
@@ -385,7 +397,7 @@ task deploySite {
     }
     
     doLast {
-        exec {
+        execOperations.exec {
             commandLine getConveyorCommand(), 'make', 'site', '--overwrite'
             environment 'PATH', System.getenv('PATH')
         }

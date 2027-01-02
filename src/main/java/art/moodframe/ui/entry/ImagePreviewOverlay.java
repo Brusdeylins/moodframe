@@ -922,7 +922,7 @@ public class ImagePreviewOverlay extends StackPane implements I18nChangeListener
         moodFrame.frame(shown == null ? null : shown.localToParent(shown.getLayoutBounds()));
     }
 
-    /*  JavaFX 23 does not tell whether the system reduces motion, so the user decides in the settings  */
+    /*  The user decides in the settings, whatever the system says about reduced motion  */
     private boolean isFrameAnimated() {
         return config == null || config.ui().isPreviewFrameAnimated();
     }

@@ -20,7 +20,6 @@ import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.SplitPane;
-import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import org.json.JSONObject;
@@ -43,7 +42,8 @@ import java.util.function.Supplier;
  * The window composes three parts: the history of the sessions on the left ({@link BrainstormHistory}), the chat in
  * the middle ({@link BrainstormChatView}) and the result on the right ({@link BrainstormResultForm}), which shows the
  * groups Mood and Frame of the main window. It keeps the
- * chats, sends the requests of the shown chat and hands every answer to the chat that asked.
+ * chats, sends the requests of the shown chat and hands every answer to the chat that asked. The main window stays
+ * usable meanwhile; what it had chosen when the window opened is what the chat and the result start from.
  *
  * <p>Every chat has its own {@link BrainstormChat}: several chats can wait for the AI at the same time, the answer
  * lands in the chat that asked, and the history list marks chats that are running or have an unread answer.</p>
@@ -148,7 +148,7 @@ public class BrainstormDialog extends Stage {
     /**
      * Creates the dialog.
      *
-     * @param owner the owner window
+     * @param main the main window, which the dialog opens centered over (may be null)
      * @param config the accounts with the engine of the brainstorm (may be null: none)
      * @param service the brainstorm service
      * @param context the selectable values and the current main window state
@@ -156,15 +156,15 @@ public class BrainstormDialog extends Stage {
      * @param groups the groups Mood and Frame as the main window has them
      * @param onAdopt called with the adopted values when the user clicks "Adopt"
      */
-    public BrainstormDialog(Stage owner, ApplicationConfig config, BrainstormService service,
+    public BrainstormDialog(Stage main, ApplicationConfig config, BrainstormService service,
                             BrainstormContext context, String currentModel, Groups groups, Consumer<Result> onAdopt) {
-        this(owner, config, service, context, currentModel, groups, onAdopt, BrainstormWorker.create());
+        this(main, config, service, context, currentModel, groups, onAdopt, BrainstormWorker.create());
     }
 
     /**
      * Creates the dialog with the worker of its blocking work.
      *
-     * @param owner the owner window
+     * @param main the main window, which the dialog opens centered over (may be null)
      * @param config the accounts with the engine of the brainstorm (may be null: none)
      * @param service the brainstorm service
      * @param context the selectable values and the current main window state
@@ -173,7 +173,7 @@ public class BrainstormDialog extends Stage {
      * @param onAdopt called with the adopted values when the user clicks "Adopt"
      * @param worker reads and writes the stored sessions off the JavaFX thread, and the library for the groups
      */
-    BrainstormDialog(Stage owner, ApplicationConfig config, BrainstormService service, BrainstormContext context,
+    BrainstormDialog(Stage main, ApplicationConfig config, BrainstormService service, BrainstormContext context,
             String currentModel, Groups groups, Consumer<Result> onAdopt, BrainstormWorker worker) {
         this.worker = worker;
         this.config = config;
@@ -181,8 +181,8 @@ public class BrainstormDialog extends Stage {
         this.context = context;
         this.onAdopt = onAdopt;
 
-        initOwner(owner);
-        initModality(Modality.WINDOW_MODAL);
+        /*  Neither modal nor owned: both windows stay usable and either one can lie in front, which the owner of a
+            window never can  */
         setTitle(I18nManager.getText("brainstorm.title"));
 
         history = new BrainstormHistory(service, worker,
@@ -203,9 +203,10 @@ public class BrainstormDialog extends Stage {
         setMinWidth(800);
         setMinHeight(520);
 
-        if (owner != null) {
-            setX(owner.getX() + (owner.getWidth() - DIALOG_WIDTH) / 2);
-            setY(owner.getY() + (owner.getHeight() - DIALOG_HEIGHT) / 2);
+        if (main != null) {
+            setX(main.getX() + (main.getWidth() - DIALOG_WIDTH) / 2);
+            setY(main.getY() + (main.getHeight() - DIALOG_HEIGHT) / 2);
+            getIcons().setAll(main.getIcons());
         }
 
         service.setOnTitleChanged((BrainstormSession named) -> Platform.runLater(history::refresh));
@@ -227,9 +228,15 @@ public class BrainstormDialog extends Stage {
         // The chat that was worked on last opens, wherever the user put it in the history
         history.refreshAndSelectLast();
 
-        /*  The window follows the language until it closes, by convention: the language changes only in the
-            application-modal settings, which this window-modal dialog of the main window never sees open  */
+        /*  The window follows the language until it closes: the settings can change it while the window is open  */
         FxI18n.addChangeListener(this::relabel, root);
+    }
+
+    /** Brings the open window to the front, also out of the taskbar or the dock. */
+    public void bringToFront() {
+        setIconified(false);
+        toFront();
+        requestFocus();
     }
 
     /**
