@@ -2,6 +2,8 @@ package art.moodframe.ui.brainstorm;
 
 import art.moodframe.config.ApplicationConfig;
 import art.moodframe.model.ApiProvider;
+import art.moodframe.model.BrainstormDraft;
+import art.moodframe.model.Mood;
 import art.moodframe.model.ResearchNote;
 import art.moodframe.service.brainstorm.BrainstormJson;
 import art.moodframe.service.brainstorm.BrainstormReply;
@@ -44,6 +46,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The chat column of the brainstorm window: the title and the steps of the shown chat, its messages with the research
@@ -94,6 +97,7 @@ final class BrainstormChatView extends VBox {
     private String openAiItem;
     private final ProgressIndicator progress = new ProgressIndicator();
     /** The note under the input that only Gemini can watch a linked video, while OpenAI answers. */
+    private final List<Mood> moods;
     private final HBox videoHint = new HBox(10.0);
     private final Hyperlink switchToGeminiLink = new Hyperlink();
     private final Label videoHintText = new Label();
@@ -104,11 +108,13 @@ final class BrainstormChatView extends VBox {
      *
      * @param config   the accounts (may be null: no choice of the language model)
      * @param service  the brainstorm service, which looks up the linked videos
+     * @param moods    the moods, whose own building blocks an adoption does not name again
      * @param listener what the window does
      */
-    BrainstormChatView(ApplicationConfig config, BrainstormService service, Listener listener) {
+    BrainstormChatView(ApplicationConfig config, BrainstormService service, List<Mood> moods, Listener listener) {
         this.config = config;
         this.service = service;
+        this.moods = moods;
         this.listener = listener;
 
         // Wraps into several lines instead of truncating the step names in a narrow window
@@ -654,7 +660,11 @@ final class BrainstormChatView extends VBox {
                 case "target_model_changed" -> I18nManager.getText("brainstorm.event.model",
                         event.optString("from"), event.optString("to"));
                 case "prompt_edited" -> I18nManager.getText("brainstorm.event.prompt");
-                case "draft_adopted" -> I18nManager.getText("brainstorm.event.adopted");
+                case "draft_adopted" -> I18nManager.getText("brainstorm.event.adopted")
+                        + describeSettings(event.optJSONObject("settings"));
+                case "generation_started" -> I18nManager.getText("brainstorm.event.generating",
+                        String.valueOf(event.optInt("count", 1)))
+                        + describeSettings(event.optJSONObject("settings"));
                 case "video_range_changed" -> {
                     YouTubeClip clip = YouTubeClip.of(event.optString("url"), event.optInt("start_seconds"),
                             event.optInt("end_seconds"));
@@ -671,5 +681,39 @@ final class BrainstormChatView extends VBox {
         catch (JSONException | IndexOutOfBoundsException e) {
             return stored;
         }
+    }
+
+    /**
+     * Names the values an adoption or a generation took over, without the prompt: ": Nano Banana 3 · Quiet Morning ·
+     * 4:5 · 2K". A building block that is the one of the mood is not named again.
+     *
+     * @param settings the values, null for an event from before MoodFrame 2.1.14
+     * @return the names, empty for none
+     */
+    private String describeSettings(JSONObject settings) {
+        if (settings == null)
+            return "";
+        BrainstormDraft values = BrainstormJson.draft(settings);
+        List<String> names = new ArrayList<>();
+        names.add(values.getTargetModel());
+        names.add(nameOf(values.getMood()));
+        Mood mood = BrainstormDraft.Block.find(values.getMood(), moods, Mood::getId, Mood::getName);
+        for (Mood.Field field : BrainstormDraft.FIELDS) {
+            BrainstormDraft.Block block = values.getBlock(field);
+            if (block != null && (block.isNew() || mood == null || !Objects.equals(block.id(),
+                    mood.getReference(field))))
+                names.add(block.name());
+        }
+        names.add(nameOf(values.getFrame()));
+        names.add(values.getAspectRatio());
+        names.add(values.getResolution());
+        names.add(values.getDurationSeconds() != null ? values.getDurationSeconds() + " s" : null);
+        values.getSavedImages().forEach((BrainstormDraft.Block image) -> names.add(image.name()));
+        names.removeIf(Objects::isNull);
+        return names.isEmpty() ? "" : ": " + String.join(" · ", names);
+    }
+
+    private static String nameOf(BrainstormDraft.Block block) {
+        return block != null ? block.name() : null;
     }
 }

@@ -159,7 +159,7 @@ class BrainstormServiceTest {
         when(gemini.chatTurn(anyString(), anyList(), anyList(), anyBoolean())).thenReturn(gate);
 
         CompletableFuture<BrainstormReply> reply = service.sendUserMessage(session, "Ein Logo", context);
-        CompletableFuture<Void> adopted = service.noteAdopted(session);
+        CompletableFuture<Void> adopted = service.noteAdopted(session, new BrainstormDraft());
 
         assertFalse(adopted.isDone(), "the note waits for the request before it");
         gate.complete(text(VALID_REPLY));
@@ -242,11 +242,67 @@ class BrainstormServiceTest {
 
     @Test
     void notesAnAdoptedDraftAsEventWithoutAskingTheAi() {
-        service.noteAdopted(session).join();
+        BrainstormDraft adopted = new BrainstormDraft();
+        adopted.setPrompt("A lighthouse");
+        adopted.setMood(new BrainstormDraft.Block("std:mood:quiet-morning", "Quiet Morning", null, List.of(), false));
+        adopted.setAspectRatio("4:5");
+        service.noteAdopted(session, adopted).join();
 
         assertEquals(BrainstormMessage.ROLE_EVENT, stored.get(0).getRole());
-        assertEquals("[APP EVENT] {\"event\":\"draft_adopted\"}", stored.get(0).getContent());
+        JSONObject event = new JSONObject(stored.get(0).getContent().substring("[APP EVENT] ".length()));
+        assertEquals("draft_adopted", event.getString("event"));
+        JSONObject settings = event.getJSONObject("settings");
+        assertEquals(java.util.Set.of("prompt", "mood", "aspect_ratio"), settings.keySet(), "only what was adopted");
+        assertEquals("std:mood:quiet-morning", settings.getJSONObject("mood").getString("id"));
         verify(gemini, never()).chatTurn(anyString(), anyList(), anyList(), anyBoolean());
+    }
+
+    /** The adoption of the draft is offered or not. */
+    private static List<ChatTool> adoption(boolean offered) {
+        return argThat((List<ChatTool> tools) -> tools != null
+                && tools.stream().anyMatch((ChatTool tool) -> tool.name().equals("adopt_draft")) == offered);
+    }
+
+    @Test
+    void aConfirmationInTheChatAdoptsTheDraftWithoutAnotherRequest() throws Exception {
+        when(repository.findLatestDraft("s1")).thenReturn(Optional.of("{\"prompt\": \"A lighthouse\"}"));
+        answers(call("adopt_draft", new JSONObject().put("confirmation", "Übernehmen")));
+
+        BrainstormReply reply = service.sendUserMessage(session, "Übernehmen", context).join();
+
+        assertTrue(reply.isAdoption());
+        verify(gemini, times(1)).chatTurn(anyString(), anyList(), adoption(true), eq(false));
+        assertEquals(List.of(BrainstormMessage.ROLE_USER), stored.stream().map(BrainstormMessage::getRole).toList(),
+                "the window notes the adoption once it is done");
+        verify(repository, never()).addDraft(anyString(), anyString());
+    }
+
+    @Test
+    void aConfirmedGenerationEndsTheTurnAndItsNoteIsReadWithTheNextMessage() throws Exception {
+        when(repository.findLatestDraft("s1")).thenReturn(Optional.of("{\"prompt\": \"A lighthouse\"}"));
+        answers(call("generate_images", new JSONObject().put("image_count", 3).put("confirmation", "3")));
+
+        BrainstormReply reply = service.sendUserMessage(session, "3", context).join();
+        service.noteGenerating(session, new BrainstormDraft(), reply.getImagesToGenerate()).join();
+
+        assertTrue(reply.isAction() && !reply.isAdoption());
+        verify(gemini, times(1)).chatTurn(anyString(), anyList(), anyList(), anyBoolean());
+        assertEquals(2, stored.size());
+        JSONObject event = new JSONObject(stored.get(1).getContent().substring("[APP EVENT] ".length()));
+        assertEquals("generation_started", event.getString("event"));
+        assertEquals(3, event.getInt("count"));
+    }
+
+    @Test
+    void onlyAMessageOfTheUserAdoptsAndOnlyADraftWithAPrompt() throws Exception {
+        answers(call("adopt_draft", new JSONObject().put("confirmation", "ok")), text(VALID_REPLY));
+        when(repository.findLatestDraft("s1")).thenReturn(Optional.of("{\"prompt\": \"\"}"));
+        assertFalse(service.sendUserMessage(session, "ok", context).join().isAdoption(), "no prompt yet");
+
+        when(repository.findLatestDraft("s1")).thenReturn(Optional.of("{\"prompt\": \"A lighthouse\"}"));
+        assertFalse(service.sendEvent(session, "{\"event\":\"prompt_edited\"}", context).join().isAdoption());
+
+        verify(gemini, times(3)).chatTurn(anyString(), anyList(), adoption(false), eq(false));
     }
 
     @Test
@@ -669,7 +725,7 @@ class BrainstormServiceTest {
         service.renameSession("s1", "Mein Name").get(5, TimeUnit.SECONDS);
         naming.complete("Logo");
         verify(repository, org.mockito.Mockito.timeout(5000)).replaceTitle("s1", "Ein Logo", "Logo");
-        service.noteAdopted(session).get(5, TimeUnit.SECONDS);
+        service.noteAdopted(session, new BrainstormDraft()).get(5, TimeUnit.SECONDS);
 
         assertEquals("Mein Name", title[0], "the name of the user stays");
         assertEquals("Ein Logo", session.getTitle());
@@ -914,7 +970,7 @@ class BrainstormServiceTest {
         service.deleteSession("s1");
 
         service.renameSession("s1", "Neuer Name").get(5, TimeUnit.SECONDS);
-        service.noteAdopted(session).get(5, TimeUnit.SECONDS);
+        service.noteAdopted(session, new BrainstormDraft()).get(5, TimeUnit.SECONDS);
 
         verify(repository, never()).updateTitle(anyString(), anyString());
         verify(repository, never()).addMessage(anyString(), any(BrainstormMessage.class));
@@ -927,7 +983,7 @@ class BrainstormServiceTest {
         BrainstormRepository broken = new BrainstormRepository(database);
         BrainstormService service = TestBrainstorm.service(broken, gemini);
         BrainstormSession own = service.startSession().orElseThrow();
-        service.noteAdopted(own).join();
+        service.noteAdopted(own, new BrainstormDraft()).join();
 
         try (Connection conn = database.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute("DROP TABLE brainstorm_drafts");
@@ -943,7 +999,7 @@ class BrainstormServiceTest {
         assertFalse(service.deleteSession(own.getId()));
         assertDoesNotThrow(() -> service.renameSession(own.getId(), "Renamed"));
         assertDoesNotThrow(() -> service.setEngine(own, "openai"));
-        assertDoesNotThrow(() -> service.noteAdopted(own).join());
+        assertDoesNotThrow(() -> service.noteAdopted(own, new BrainstormDraft()).join());
         assertEquals(List.of(own), service.moveSession(List.of(own), own, null));
     }
 }

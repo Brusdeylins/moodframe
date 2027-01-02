@@ -29,8 +29,8 @@ import java.util.function.Supplier;
  * in another window, and deleting the session stops it. With Gemini, the YouTube videos a message links
  * are watched before the answer, with the message as instruction ({@link BrainstormTools}).
  *
- * <p>Threads: {@link #sendUserMessage}, {@link #sendEvent} and {@link #noteAdopted} only queue the request and
- * return at once, so the JavaFX thread may call them; the request reads and writes the session on a thread of the
+ * <p>Threads: {@link #sendUserMessage}, {@link #sendEvent}, {@link #noteAdopted} and {@link #noteGenerating} only
+ * queue the request and return at once, so the JavaFX thread may call them; the request reads and writes the session on a thread of the
  * queue of its session, after the request before it. Every other method that reads or writes the sessions blocks on
  * the database and is called off the JavaFX thread (the window runs it on its worker). The listeners are called on
  * background threads with the events of every session, whichever window sent its request, until {@link #close()}; a
@@ -261,7 +261,8 @@ public class BrainstormService {
      * @param session the session
      * @param text the user message
      * @param context the selectable values and the current main window state
-     * @return the parsed reply; fails with a user-friendly message
+     * @return the parsed reply, or {@link BrainstormReply#isAction()} if the message confirms adopting or generating
+     *         the draft; fails with a user-friendly message
      */
     public CompletableFuture<BrainstormReply> sendUserMessage(
             BrainstormSession session, String text, BrainstormContext context) {
@@ -298,15 +299,46 @@ public class BrainstormService {
 
     /**
      * Notes in the session that the user adopted the draft, without asking the AI: it reads the event with the next
-     * message, so another image asked for afterwards starts a new round.
+     * message, so another image asked for afterwards starts a new round. The event keeps the adopted values, so the
+     * chat, the AI and the MCP tools can tell later what was adopted here.
      *
      * @param session the session
+     * @param adopted the adopted values; one that is not adopted is missing
      * @return completes when the event is stored, after the requests of the session before it
      */
-    public CompletableFuture<Void> noteAdopted(BrainstormSession session) {
+    public CompletableFuture<Void> noteAdopted(BrainstormSession session, BrainstormDraft adopted) {
+        return note(session, new JSONObject().put("event", "draft_adopted")
+                .put("settings", BrainstormJson.settings(adopted)));
+    }
+
+    /**
+     * Notes in the session that the draft is generated in the background, without asking the AI, as
+     * {@link #noteAdopted}.
+     *
+     * @param session the session
+     * @param ordered the values of the draft that were ordered; one of the main window is missing
+     * @param images  the number of images
+     * @return completes when the event is stored, after the requests of the session before it
+     */
+    public CompletableFuture<Void> noteGenerating(BrainstormSession session, BrainstormDraft ordered, int images) {
+        return note(session, generationEvent(ordered, images));
+    }
+
+    /**
+     * The app event of a generation in the background, as the session stores it and the chat shows it.
+     *
+     * @param ordered the values of the draft that were ordered
+     * @param images  the number of images
+     * @return the event
+     */
+    public static JSONObject generationEvent(BrainstormDraft ordered, int images) {
+        return new JSONObject().put("event", "generation_started").put("count", images)
+                .put("settings", BrainstormJson.settings(ordered));
+    }
+
+    private CompletableFuture<Void> note(BrainstormSession session, JSONObject event) {
         return write(session.getId(), () -> sessions.addMessage(session.getId(), new BrainstormMessage(
-                BrainstormMessage.ROLE_EVENT,
-                BrainstormSessions.EVENT_PREFIX + new JSONObject().put("event", "draft_adopted"))));
+                BrainstormMessage.ROLE_EVENT, BrainstormSessions.EVENT_PREFIX + event)));
     }
 
     /*  Runs a write of a session on its queue; a session deleted meanwhile is left alone  */
@@ -351,6 +383,10 @@ public class BrainstormService {
             sessions.addMessage(sessionId, new BrainstormMessage(BrainstormMessage.ROLE_EVENT,
                     BrainstormSessions.EVENT_PREFIX + BrainstormJson.researchEvent(note, STORED_RESULT_MAX_LENGTH)));
         }
+
+        /*  The window adopts or generates the draft and notes that in the session (noteAdopted, noteGenerating)  */
+        if (reply.isAction())
+            return reply;
         sessions.addMessage(sessionId, new BrainstormMessage(BrainstormMessage.ROLE_ASSISTANT, answer.raw()));
         sessions.addDraft(sessionId, reply.getDraft());
         nameSessionOnce(session, history, reply);

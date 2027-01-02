@@ -55,6 +55,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 
 /**
  * The result column of the brainstorm window: the prompt, the facts, the groups Mood and Frame as the right panel of
@@ -587,7 +588,23 @@ final class BrainstormResultForm extends VBox {
      * Adopts the ticked values. A new block needs a name; if an entry of its list has the name already, the user is
      * asked whether to take the next free name, else the dialog stays open.
      */
-    private void adopt() {
+    void adopt() {
+        BrainstormDialog.Result result = result(Proposal::adopted);
+        if (result != null)
+            listener.adopted(result);
+    }
+
+    /**
+     * The ticked values to generate in the background. A new block goes into no list, so its name needs no check.
+     *
+     * @return the values
+     */
+    BrainstormDialog.Result toGenerate() {
+        return result((Proposal proposal) -> proposal.proposed);
+    }
+
+    /*  the ticked values, null if a new block to adopt is missing, as its name is empty or taken  */
+    private BrainstormDialog.Result result(Function<Proposal, BrainstormDraft.Block> adopted) {
         GenerationModel model = GenerationModel.fromLocalizedDisplayName(modelBox.getValue());
         boolean video = model != null && model.isVideoModel();
         MoodFramePanelController.Selection now = groups.selection();
@@ -597,9 +614,9 @@ final class BrainstormResultForm extends VBox {
             Proposal proposal = proposals.get(field);
             String id = now.blocks().get(field);
             if (proposal.isAdopted()) {
-                BrainstormDraft.Block block = proposal.adopted();
+                BrainstormDraft.Block block = adopted.apply(proposal);
                 if (block == null)
-                    return;
+                    return null;
                 blocks.put(field, block);
             }
             else if (column.check(AdoptionColumn.Field.of(field)).isSelected() && id != null)
@@ -611,7 +628,7 @@ final class BrainstormResultForm extends VBox {
                 .filter((Map.Entry<String, CheckBox> entry) -> entry.getValue().isSelected())
                 .map(Map.Entry::getKey).toList();
 
-        listener.adopted(new BrainstormDialog.Result(
+        return new BrainstormDialog.Result(
                 promptArea.getText().trim(),
                 modelBox.getValue(),
                 mood != null ? mood.getId() : null,
@@ -621,7 +638,7 @@ final class BrainstormResultForm extends VBox {
                 video && durationCheck.isSelected() ? parseSeconds(durationBox.getValue()) : null,
                 column.check(AdoptionColumn.Field.RESOLUTION).isSelected() ? now.resolution() : null,
                 images,
-                saveMoodCheck.isSelected()));
+                saveMoodCheck.isSelected());
     }
 
     private static Integer parseSeconds(String value) {

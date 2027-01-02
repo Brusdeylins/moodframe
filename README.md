@@ -42,7 +42,9 @@ search of the provider: Google Search for Gemini, the built-in web search of the
 
 1. **Describe your idea:** a sentence is enough, or a link to a YouTube video.
 2. **Answer a few questions:** the assistant asks back, researches the web and checks the facts.
-3. **Adopt the draft:** prompt, mood, frame, model, resolution and saved images go to the main window with one click.
+3. **Adopt the draft:** prompt, mood, frame, model, resolution and saved images go to the main window with one click,
+   or when you tell the assistant to adopt it. Or let it generate the draft in the background, 1 to 4 images, while you
+   go on in the chat.
 4. **Next round:** ask for the next image; one chat can plan a whole series.
 
 It knows your moods, building blocks, frames and saved images (by their description), watches the YouTube videos you
@@ -106,6 +108,8 @@ The tools:
   library, the saved images (e.g. logos), the trash and the models you can generate with. `get_entry`, `get_image`
   and `generate` tell each image's `downloadName`, the file name the download button gives it, like
   "Lighthouse series 2026-11-16 17.36.17.png".
+- **Brainstorms:** `list_brainstorms` and `get_brainstorm` read a brainstorm with its messages, its checked facts and
+  its draft, so you can go on with it in Claude; they change nothing in the Brainstorm window.
 - **Download:** `download_image` copies an image or video like the download button, into `~/Downloads` or another
   folder, numbered if the name is taken; the status bar tells the download.
 - **Chats:** `create_chat`, `rename_chat`, `delete_chat`, `delete_entry`, `delete_image` and `cancel_generation` manage

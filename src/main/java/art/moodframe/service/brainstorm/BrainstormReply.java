@@ -27,6 +27,8 @@ public class BrainstormReply {
     private List<Integer> skippedSteps = List.of();
     private List<Integer> doneSteps = List.of();
     private int round = 1;
+    private boolean adoption;
+    private int imagesToGenerate;
 
     private BrainstormReply(int step, String message, List<String> quickReplies, BrainstormDraft draft) {
         this.step = step;
@@ -107,6 +109,46 @@ public class BrainstormReply {
         } catch (JSONException e) {
             throw new IllegalArgumentException("reply is not valid JSON", e);
         }
+    }
+
+    /**
+     * The answer to a user who confirms adopting the draft in the chat: it has no message and no draft, the window
+     * adopts the draft it shows.
+     *
+     * @return the reply
+     */
+    static BrainstormReply adoption() {
+        BrainstormReply reply = new BrainstormReply(MAX_STEP, "", List.of(), new BrainstormDraft());
+        reply.adoption = true;
+        return reply;
+    }
+
+    /** Whether the user confirmed adopting the shown draft, so the window adopts it instead of showing a message. */
+    public boolean isAdoption() {
+        return adoption;
+    }
+
+    /**
+     * The answer to a user who confirms generating the draft in the chat: as {@link #adoption()} without message and
+     * draft, the window generates the draft it shows and stays open.
+     *
+     * @param images the number of images
+     * @return the reply
+     */
+    static BrainstormReply generation(int images) {
+        BrainstormReply reply = new BrainstormReply(MAX_STEP, "", List.of(), new BrainstormDraft());
+        reply.imagesToGenerate = images;
+        return reply;
+    }
+
+    /** The number of images the user confirmed to generate of the shown draft in the background, 0 for none. */
+    public int getImagesToGenerate() {
+        return imagesToGenerate;
+    }
+
+    /** Whether the window acts on the shown draft, by adopting or generating it, instead of showing a message. */
+    public boolean isAction() {
+        return adoption || imagesToGenerate > 0;
     }
 
     public int getStep() {

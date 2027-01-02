@@ -254,7 +254,6 @@ public class CameraEditDialog extends Dialog<CameraEditDialog.Result> implements
         content.setPadding(new Insets(20, 20, 10, 20));
         content.setPrefWidth(SETTINGS_WIDTH + 24 + 300 + 40);
         dialogPane.setContent(content);
-        setResizable(true);
 
         updateTexts();
 

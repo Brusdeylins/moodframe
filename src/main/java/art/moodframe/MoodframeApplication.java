@@ -526,8 +526,9 @@ public class MoodframeApplication extends Application {
             SavedImageService savedImages = services.getService(SavedImageService.class);
             TrashCenter trash = services.getService(TrashCenter.class);
             return new McpService(config, McpTools.all(config, chats, moods, blocks, colors, frames, favorites,
-                    savedImages, trash, events, services.getService(GenerationService.class),
-                    services.getService(MoodAnalysisService.class), services.getService(ThumbnailManager.class)));
+                    savedImages, services.getService(BrainstormSessions.class), trash, events,
+                    services.getService(GenerationService.class), services.getService(MoodAnalysisService.class),
+                    services.getService(ThumbnailManager.class)));
         });
     }
 
@@ -540,11 +541,15 @@ public class MoodframeApplication extends Application {
                 () -> new MoodAnalysisService(services.getService(GeminiApiService.class),
                         services.getService(OpenAiApiService.class), config));
 
+        /*  The stored sessions with their one queue, for the brainstorm windows and the MCP tools, which read them  */
+        services.registerProvider(BrainstormSessions.class,
+                () -> new BrainstormSessions(new BrainstormRepository(database)));
+
         /*  A brainstorm service for each brainstorm window, on the stored sessions, the language models and the tools,
             which share one lookup of the YouTube videos and look up the moods, frames and saved images  */
         services.registerProvider(BrainstormService.Factory.class, () -> {
             GeminiApiService gemini = services.getService(GeminiApiService.class);
-            BrainstormSessions sessions = new BrainstormSessions(new BrainstormRepository(database));
+            BrainstormSessions sessions = services.getService(BrainstormSessions.class);
             BrainstormModels models = new BrainstormModels(gemini, services.getService(OpenAiApiService.class), config);
             BrainstormLibrary library = new BrainstormLibrary(services.getService(MoodService.class),
                     services.getService(FrameService.class), services.getService(FavoriteService.class),

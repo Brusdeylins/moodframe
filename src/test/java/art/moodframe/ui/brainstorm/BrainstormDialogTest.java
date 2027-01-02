@@ -711,6 +711,87 @@ class BrainstormDialogTest {
                 && texts.contains("A lighthouse at dusk")), "the answer of the closed window arrives here");
     }
 
+    /*  A shown window on a stored draft, whose user confirms adopting it in the chat; returns what it adopted  */
+    private static BrainstormDialog.Result confirmInTheChat(AtomicReference<BrainstormDialog> dialog,
+            BrainstormRepository repository, boolean blocked) throws Exception {
+        when(repository.findAllSessions()).thenReturn(List.of(new BrainstormSession("s1", "Leuchtturm",
+                LocalDateTime.now(), LocalDateTime.now())));
+        when(repository.findLatestDraft("s1")).thenReturn(Optional.of(
+                "{\"prompt\": \"A lighthouse at dusk\", \"aspect_ratio\": \"1:1\"}"));
+        GeminiApiService gemini = mock(GeminiApiService.class);
+        java.util.concurrent.CompletableFuture<art.moodframe.service.provider.ChatTurn.Model> gate =
+                new java.util.concurrent.CompletableFuture<>();
+        when(gemini.chatTurn(anyString(), org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(gate);
+        BrainstormService service = TestBrainstorm.service(repository, gemini);
+        BrainstormContext context = new BrainstormContext(List.of(), List.of(), List.of(GenerationModel.FLUX2_PRO),
+                "Target model: x");
+        AtomicReference<BrainstormDialog.Result> adopted = new AtomicReference<>();
+        onFx(() -> {
+            dialog.set(track(new BrainstormDialog(null, null, service, context,
+                    ModelLabels.displayName(GenerationModel.FLUX2_PRO), groups(Set.of()), adopted::set,
+                    new BrainstormWorker(Runnable::run, (Runnable task) -> {
+                        if (Platform.isFxApplicationThread())
+                            task.run();
+                        else
+                            Platform.runLater(task);
+                    }))));
+            dialog.get().setAdoptBlocked(() -> blocked);
+            dialog.get().show();
+            javafx.scene.Parent root = dialog.get().getScene().getRoot();
+            root.applyCss();
+
+            /*  The user drops the proposed aspect ratio: the confirmation adopts what the result shows  */
+            root.lookupAll(".check-box").stream().map((node) -> (CheckBox) node)
+                    .filter((check) -> check.isSelected() && !check.isDisabled())
+                    .forEach((check) -> check.setSelected(false));
+            root.lookupAll(".text-area").stream().map((node) -> (javafx.scene.control.TextArea) node)
+                    .filter((area) -> area.getText().isEmpty()).findFirst().orElseThrow().setText("Übernehmen");
+            root.lookupAll(".button").stream().map((node) -> (Button) node)
+                    .filter((button) -> I18nManager.getText("brainstorm.send").equals(button.getText()))
+                    .findFirst().orElseThrow().fire();
+            return null;
+        });
+        assertNull(adopted.get(), "nothing is adopted before the AI answers");
+        gate.complete(new art.moodframe.service.provider.ChatTurn.Model("",
+                List.of(new art.moodframe.service.provider.ChatTurn.ToolCall("call_0", "adopt_draft",
+                        new org.json.JSONObject().put("confirmation", "Übernehmen"))), null));
+        if (blocked)
+            assertTrue(waitFor(dialog, (texts) -> texts.contains(I18nManager.getText("brainstorm.adopt.open"))));
+        long until = System.currentTimeMillis() + 10_000;
+        while (!blocked && onFx(() -> dialog.get().isShowing()) && System.currentTimeMillis() < until)
+            Thread.sleep(50);
+        return adopted.get();
+    }
+
+    @Test
+    void aConfirmationInTheChatAdoptsWhatTheResultShowsAndClosesTheWindow() throws Exception {
+        BrainstormRepository repository = mock(BrainstormRepository.class);
+        AtomicReference<BrainstormDialog> dialog = new AtomicReference<>();
+
+        BrainstormDialog.Result adopted = confirmInTheChat(dialog, repository, false);
+
+        assertEquals("A lighthouse at dusk", adopted.prompt());
+        assertNull(adopted.aspectRatio(), "the box the user unticked stays unticked");
+        assertFalse(onFx(() -> dialog.get().isShowing()), "the window closes as on a click on Adopt");
+        org.mockito.Mockito.verify(repository, org.mockito.Mockito.timeout(5000)).addMessage(
+                org.mockito.ArgumentMatchers.eq("s1"), org.mockito.ArgumentMatchers.argThat((message) ->
+                        message.getContent().contains("draft_adopted")));
+    }
+
+    @Test
+    void aConfirmationInTheChatAsksForTheClickWhileAdoptIsBlocked() throws Exception {
+        AtomicReference<BrainstormDialog> dialog = new AtomicReference<>();
+
+        assertNull(confirmInTheChat(dialog, mock(BrainstormRepository.class), true));
+
+        assertTrue(onFx(() -> {
+            boolean open = dialog.get().isShowing();
+            dialog.get().close();
+            return open;
+        }));
+    }
+
     /*  Polls the texts of the labels, text flows and text areas of the window until they match  */
     private static boolean waitFor(AtomicReference<BrainstormDialog> dialog,
             java.util.function.Predicate<List<String>> match) throws Exception {

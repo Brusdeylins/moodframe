@@ -63,7 +63,7 @@ class BrainstormPromptBuilderTest {
         assertFalse(prompt.contains("do not restart the 8 steps"), "the section replaces the old rule");
         assertTrue(prompt.contains("\"done_steps\": ["), "the output format asks for the done steps");
         assertTrue(prompt.contains("\"round\": number of the image"), "the output format asks for the round");
-        assertTrue(prompt.contains("{\"event\":\"draft_adopted\"}"), "the adoption event is explained");
+        assertTrue(prompt.contains("{\"event\":\"draft_adopted\",\"settings\":{...}}"), "the adoption event is explained");
         assertTrue(prompt.contains("\n6. Setting: ") && prompt.contains("\n7. Mood & camera: "),
                 "the steps carry the names of the stepper");
     }

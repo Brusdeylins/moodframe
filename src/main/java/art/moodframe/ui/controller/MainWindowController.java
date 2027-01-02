@@ -820,6 +820,7 @@ public class MainWindowController implements I18nChangeListener {
             BrainstormDialog dialog = new BrainstormDialog(ownerStage, config, brainstormService, brainstormContext,
                     generationPanelController.modelItem(), groups, this::applyBrainstormResult);
             dialog.setAdoptBlocked(generationPanelController::isAttaching);
+            dialog.setGenerator(this::generateBrainstorm);
             dialog.show();
         } catch (Exception e) {
             logger.error("Failed to open brainstorm dialog", e);
@@ -853,6 +854,59 @@ public class MainWindowController implements I18nChangeListener {
         if (result.saveMood())
             moodFramePanelController.saveMoodAsNew();
         inputBar.focusPrompt();
+    }
+
+    /**
+     * Generates a draft of the brainstorm in the open chat while the brainstorm stays open; no field of the window
+     * changes (see {@link BrainstormOrder}). The images are encoded off the JavaFX thread, the order placed on it.
+     *
+     * @param result   the values of the draft
+     * @param images   the number of images
+     * @param progress told what becomes of the order
+     */
+    private void generateBrainstorm(BrainstormDialog.Result result, int images, BrainstormDialog.Progress progress) {
+        BrainstormOrder.Window window = new BrainstormOrder.Window(librarySidebarController.currentChat(),
+                moodFramePanelController.selection(), moodFramePanelController.appliesMoodToReference(),
+                generationPanelController.parameters(), generationPanelController.attachedImagesToSend());
+        BrainstormOrder draft = new BrainstormOrder(generationService, moodService, frameService, savedImageService);
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return draft.build(result, images, window);
+            }
+            catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, worker).whenComplete((GenerationOrder order, Throwable failure) -> Platform.runLater(() -> {
+            if (failure != null) {
+                logger.warn("The draft of the brainstorm cannot be ordered", failure);
+                progress.failed(I18nManager.getText("status.request.failed"));
+                return;
+            }
+            try {
+                GenerationService.Submission submission = generationService.submit(order);
+
+                /*  The user may have opened another chat after closing the brainstorm  */
+                if (order.chat() == librarySidebarController.currentChat())
+                    chatViewController.addEntry(submission.entry());
+                statusBarController.status(I18nManager.getText("status.processing.request"));
+                progress.ordered();
+                submission.finished().thenAccept((ChatEntry.Status status) -> Platform.runLater(() -> {
+                    if (status == ChatEntry.Status.COMPLETED)
+                        progress.finished();
+                    else
+                        progress.failed(Objects.requireNonNullElse(submission.entry().getErrorMessage(),
+                                I18nManager.getText("status.request.failed")));
+                }));
+            }
+            catch (GenerationService.GenerationException e) {
+                progress.failed(switch (e.getFailure()) {
+                    case PROMPT_TOO_LONG -> I18nManager.getText("status.error.prompt.too.long", e.getPromptLength(),
+                            e.getMaxPromptLength());
+                    case MISSING_KEY -> I18nManager.getText("status.error.api.key.missing");
+                    case UNKNOWN_MODEL, EMPTY_PROMPT, NO_CHAT -> I18nManager.getText("status.request.failed");
+                });
+            }
+        }));
     }
 
     /**
@@ -1021,16 +1075,14 @@ public class MainWindowController implements I18nChangeListener {
             dialog.setTitle(I18nManager.getText("settings.window.title"));
             dialog.initOwner(settingsButton.getScene().getWindow());
 
-            // Make dialog resizable for user customization
-            dialog.setResizable(true);
+            /*  Not resizable, so Windows offers no maximize button: maximized, the right border did not fit  */
+            dialog.setResizable(false);
 
-            // Set minimum and maximum size on the actual window (Stage)
+            // Set minimum size on the actual window (Stage)
             dialog.setOnShown(e -> {
                 Stage stage = (Stage) dialog.getDialogPane().getScene().getWindow();
                 stage.setMinWidth(730);
                 stage.setMinHeight(810);
-                stage.setMaxWidth(1400);
-                stage.setMaxHeight(1000);
 
                 // Apply title-3 style class to header label
                 Platform.runLater(() -> {

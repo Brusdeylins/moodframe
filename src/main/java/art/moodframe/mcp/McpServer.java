@@ -187,8 +187,8 @@ public class McpServer {
                 result.putObject("serverInfo").put("name", "moodframe").put("title", "MoodFrame")
                         .put("version", VersionManager.getVersion());
                 result.put("instructions", "Reads and changes the library of MoodFrame (chats with their entries "
-                        + "and images, moods, building blocks, frames, favorites, the trash) and generates images in "
-                        + "a chat. Standard entries can only be read, deleting moves to the trash. generate, cut_out "
+                        + "and images, moods, building blocks, frames, favorites, the trash), reads the "
+                        + "brainstorms and generates images in a chat. Standard entries can only be read, deleting moves to the trash. generate, cut_out "
                         + "and upscale cost money at the provider: preview_generation resp. preview_image_action tells "
                         + "the cost first. A transparent background needs a model and a parameter of its own, see "
                         + "generate.");

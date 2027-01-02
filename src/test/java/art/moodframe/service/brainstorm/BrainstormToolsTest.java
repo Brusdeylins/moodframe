@@ -36,8 +36,10 @@ class BrainstormToolsTest {
         ChatModel openAi = ChatModel.openAi(mock(OpenAiApiService.class), "m");
 
         assertEquals(List.of("research", "analyze_video"),
-                tools.offeredTo(ChatModel.gemini(gemini)).stream().map(ChatTool::name).toList());
-        assertEquals(List.of("research"), tools.offeredTo(openAi).stream().map(ChatTool::name).toList());
+                tools.offeredTo(ChatModel.gemini(gemini), false).stream().map(ChatTool::name).toList());
+        assertEquals(List.of("research"), tools.offeredTo(openAi, false).stream().map(ChatTool::name).toList());
+        assertEquals(List.of("research", "adopt_draft", "generate_images"),
+                tools.offeredTo(openAi, true).stream().map(ChatTool::name).toList());
     }
 
     @Test
@@ -49,6 +51,23 @@ class BrainstormToolsTest {
         assertSame(call, run.result().call());
         assertTrue(run.result().response().getString("error").contains("Unknown tool paint_picture"));
         assertNull(run.note());
+    }
+
+    @Test
+    void aGenerationNeedsANumberOfImagesTheAppMakes() {
+        for (Object count : List.of(1, 4))
+            assertEquals(count, BrainstormTools.actionOf(generates(count)).getImagesToGenerate());
+        for (Object count : List.of(0, 5, "many")) {
+            assertNull(BrainstormTools.actionOf(generates(count)));
+            BrainstormTools.Run run = tools.run(request(ChatModel.gemini(gemini), new ArrayList<>()),
+                    generates(count).calls().getFirst());
+            assertTrue(run.result().response().getString("error").contains("ask the user how many"));
+        }
+    }
+
+    private static ChatTurn.Model generates(Object count) {
+        return new ChatTurn.Model("", List.of(new ChatTurn.ToolCall("call_0", "generate_images",
+                new JSONObject().put("image_count", count).put("confirmation", "ja"))), null);
     }
 
     @Test

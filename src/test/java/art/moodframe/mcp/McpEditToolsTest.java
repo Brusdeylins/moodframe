@@ -150,8 +150,8 @@ class McpEditToolsTest {
         provider = new Provider(repository);
         GenerationService generation = new GenerationService(config, chats, moods, provider,
                 MockProviders.preparing(config), Runnable::run);
-        tools = McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, trash, events,
-                generation, new MoodAnalysisService(null, null, config), null);
+        tools = McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, null, trash,
+                events, generation, new MoodAnalysisService(null, null, config), null);
     }
 
     @AfterAll
@@ -725,7 +725,7 @@ class McpEditToolsTest {
         when(config.accounts().isEnabled(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
         when(config.accounts().hasApiKey(ApiProvider.GOOGLE_GEMINI)).thenReturn(true);
         when(config.accounts().getOpenAiModels()).thenReturn(List.of());
-        McpTools gemini = McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages,
+        McpTools gemini = McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, null,
                 new TrashCenter(), new LibraryEvents(), new GenerationService(config, chats, moods, provider,
                         MockProviders.preparing(config), Runnable::run), new MoodAnalysisService(null, null, config),
                 null);
@@ -837,8 +837,8 @@ class McpEditToolsTest {
 
     /*  an own set of tools on the configuration; the library and the provider are those of the other tests  */
     private static McpTools tools(ApplicationConfig config) {
-        return McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, new TrashCenter(),
-                new LibraryEvents(), new GenerationService(config, chats, moods, provider,
+        return McpTools.all(config, chats, moods, blocks, colors, frames, favorites, savedImages, null,
+                new TrashCenter(), new LibraryEvents(), new GenerationService(config, chats, moods, provider,
                         MockProviders.preparing(config), Runnable::run), new MoodAnalysisService(null, null, config),
                 null);
     }

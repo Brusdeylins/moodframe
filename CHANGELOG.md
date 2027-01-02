@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### FEATURE
+- Brainstorm: the assistant generates the draft in the background on request: it asks how many images (1 to 4), they
+  appear in the open chat of the main window, and the Brainstorm window stays open for the next image
+- MCP: `list_brainstorms` and `get_brainstorm` read a brainstorm with its messages, facts and draft, to go on with it
+  in Claude; they only read
+
+### IMPROVEMENT
+- Brainstorm: the chat tells what was taken over on "Adopt" and on a generation in the background (model, mood,
+  building blocks, frame, format, saved images); the assistant and `get_brainstorm` read it at that point of the chat
+- Brainstorm: telling the assistant to adopt the draft (e.g. "adopt" or a "yes" to its offer) works like the button
+  "Adopt": the draft goes to the main window and the Brainstorm window closes
+
+### BUGFIX
+- The settings and the camera dialog have a fixed size and can no longer be maximized: on Windows their right border
+  did not fit then
+
 ## 2.1.13 (2027-01-02)
 
 ### IMPROVEMENT

@@ -99,7 +99,7 @@ class BrainstormLibraryTest {
 
     @Test
     void offersTheToolsOfTheLibraryToEveryModel() {
-        List<String> offered = tools.offeredTo(ChatModel.gemini(gemini)).stream().map(ChatTool::name).toList();
+        List<String> offered = tools.offeredTo(ChatModel.gemini(gemini), false).stream().map(ChatTool::name).toList();
 
         assertTrue(offered.containsAll(List.of("list_moods", "get_mood", "list_frames", "get_frame",
                 "list_saved_images")), offered.toString());

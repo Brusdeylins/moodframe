@@ -91,8 +91,9 @@ final class GenerationAttachments {
      *
      * @param base64 their Base64 data
      * @param saved  the saved image at each position, null for an image that is not saved
+     * @param files  the original image at each position, to encode it for the limit of another provider
      */
-    record Sent(List<String> base64, List<SavedImage> saved) {
+    record Sent(List<String> base64, List<SavedImage> saved, List<File> files) {
     }
 
     /*  the node of {@code GenerationPanel.fxml} that holds the panel of the image squares  */
@@ -228,8 +229,9 @@ final class GenerationAttachments {
     Sent sent() {
         List<String> base64 = new ArrayList<>();
         List<SavedImage> saved = new ArrayList<>();
+        List<File> files = new ArrayList<>();
         if (multiImagePanel == null || multiImagePanel.getAttachedImages() == null)
-            return new Sent(base64, saved);
+            return new Sent(base64, saved, files);
         Map<String, SavedImage> library = new HashMap<>();
         if (savedImageStore != null)
             for (SavedImage image : savedImageStore.list())
@@ -238,8 +240,9 @@ final class GenerationAttachments {
             if (image != null && image.isReadyForTransmission()) {
                 base64.add(image.getBase64Data());
                 saved.add(image.getSavedImageId() != null ? library.get(image.getSavedImageId()) : null);
+                files.add(image.getSourceFile());
             }
-        return new Sent(base64, saved);
+        return new Sent(base64, saved, files);
     }
 
     /**

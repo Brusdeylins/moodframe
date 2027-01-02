@@ -7,6 +7,7 @@ import art.moodframe.config.ConfigMocks;
 import art.moodframe.model.ApiProvider;
 import art.moodframe.database.DatabaseManager;
 import art.moodframe.database.TestDatabase;
+import art.moodframe.model.BrainstormMessage;
 import art.moodframe.model.Chat;
 import art.moodframe.model.ChatEntry;
 import art.moodframe.model.EntryFrame;
@@ -15,7 +16,9 @@ import art.moodframe.model.Frame;
 import art.moodframe.model.GeneratedImage;
 import art.moodframe.model.GenerationModel;
 import art.moodframe.model.Mood;
+import art.moodframe.repository.BrainstormRepository;
 import art.moodframe.repository.ChatRepository;
+import art.moodframe.service.brainstorm.BrainstormSessions;
 import art.moodframe.service.library.BlockTrashGroup;
 import art.moodframe.service.chat.ChatHistoryService;
 import art.moodframe.service.chat.ChatLibrary;
@@ -98,6 +101,8 @@ class McpServerTest {
     private static Path alphaFile;
     private static Mood ownMood;
     private static Frame trashedFrame;
+    private static String brainstormId;
+    private static String emptyBrainstormId;
     private static final List<String> reported = new CopyOnWriteArrayList<>();
 
     @BeforeAll
@@ -195,12 +200,25 @@ class McpServerTest {
         assertTrue(frames.add(trashedFrame));
         assertTrue(frames.moveToTrash(trashedFrame.getId()));
 
+        /*  A brainstorm with a research and a draft, and an empty one  */
+        BrainstormRepository brainstorms = new BrainstormRepository(new DatabaseManager(database));
+        brainstormId = brainstorms.createSession("Leuchtturm").getId();
+        brainstorms.addMessage(brainstormId, new BrainstormMessage(BrainstormMessage.ROLE_USER, "Ein Leuchtturm"));
+        brainstorms.addMessage(brainstormId, new BrainstormMessage(BrainstormMessage.ROLE_EVENT,
+                "[APP EVENT] {\"event\":\"research_result\",\"query\":\"Roter Sand\",\"result\":\"52 m\"}"));
+        brainstorms.addMessage(brainstormId, new BrainstormMessage(BrainstormMessage.ROLE_ASSISTANT,
+                "{\"step\":5,\"message\":\"Passt der Fakt?\",\"draft\":{\"prompt\":\"old\"}}"));
+        brainstorms.addDraft(brainstormId, "{\"prompt\":\"A lighthouse\",\"mood\":{\"id\":\"std:mood:film-noir\","
+                + "\"name\":\"Film Noir\"},\"facts\":[{\"text\":\"52 m high\",\"domain\":\"example.org\","
+                + "\"url\":\"https://example.org\",\"origin\":\"source\",\"confirmed\":false}]}");
+        emptyBrainstormId = brainstorms.createSession("Leer").getId();
+
         try (ServerSocket free = new ServerSocket(0)) {
             port = free.getLocalPort();
         }
         server = new McpServer(port, TOKEN, McpTools.reading(config, chats, moods, blocks, colors, frames, favorites,
-                TestLibraryServices.savedImages(tempDir.resolve("library-images"), events), trash, events,
-                art.moodframe.service.provider.MockProviders.preparing()));
+                TestLibraryServices.savedImages(tempDir.resolve("library-images"), events), new BrainstormSessions(brainstorms),
+                trash, events, art.moodframe.service.provider.MockProviders.preparing()));
         server.start();
     }
 
@@ -356,7 +374,7 @@ class McpServerTest {
         JsonNode tools = rpc("tools/list", "{}").path("result").path("tools");
         assertEquals(List.of("list_chats", "get_chat", "get_entry", "get_image", "download_image", "get_capabilities",
                 "list_moods", "get_mood", "list_blocks", "get_block", "list_frames", "list_trash",
-                "list_saved_images"),
+                "list_saved_images", "list_brainstorms", "get_brainstorm"),
                 texts(tools, "name"));
         for (JsonNode tool : tools) {
             assertFalse(tool.path("description").asText().isBlank(), tool.path("name").asText());
@@ -581,5 +599,38 @@ class McpServerTest {
         assertEquals("Old Frame", find(trash.path("frames"), "id", trashedFrame.getId()).path("name").asText());
         for (String kind : List.of("chats", "images", "blocks", "moods", "frames"))
             assertTrue(trash.path(kind).isArray(), kind);
+    }
+
+    @Test
+    void aBrainstormIsReadWithItsDraftItsFactsAndItsMessages() throws Exception {
+        JsonNode listed = call("list_brainstorms", "{}").path("brainstorms");
+        assertEquals("Leuchtturm", find(listed, "id", brainstormId).path("title").asText());
+
+        JsonNode brainstorm = call("get_brainstorm", "{\"brainstormId\":\"" + brainstormId + "\"}");
+        assertEquals("Leuchtturm", brainstorm.path("brainstorm").path("title").asText());
+        assertEquals("A lighthouse", brainstorm.path("draft").path("prompt").asText());
+        assertEquals("std:mood:film-noir", brainstorm.path("draft").path("mood").path("id").asText());
+        JsonNode fact = brainstorm.path("draft").path("facts").get(0);
+        assertEquals("https://example.org", fact.path("url").asText());
+        assertFalse(fact.path("confirmed").asBoolean(true), "a dropped fact is told as such");
+
+        JsonNode messages = brainstorm.path("messages");
+        assertEquals(List.of("user", "event", "assistant"), texts(messages, "role"));
+        assertEquals("Ein Leuchtturm", messages.get(0).path("text").asText());
+        assertEquals("Roter Sand", messages.get(1).path("event").path("query").asText());
+        assertEquals("Passt der Fakt?", messages.get(2).path("text").asText(), "the text, not the stored JSON");
+
+        JsonNode page = call("get_brainstorm", "{\"brainstormId\":\"" + brainstormId
+                + "\",\"offset\":2,\"limit\":1}");
+        assertEquals(3, page.path("total").asInt());
+        assertEquals(List.of("assistant"), texts(page.path("messages"), "role"));
+    }
+
+    @Test
+    void aBrainstormWithoutDraftAndAnUnknownOneAreTold() throws Exception {
+        JsonNode empty = call("get_brainstorm", "{\"brainstormId\":\"" + emptyBrainstormId + "\"}");
+        assertTrue(empty.path("draft").isNull());
+        assertEquals(0, empty.path("messages").size());
+        assertTrue(toolError("get_brainstorm", "{\"brainstormId\":\"nope\"}").contains("list_brainstorms"));
     }
 }

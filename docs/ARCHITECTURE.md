@@ -276,7 +276,8 @@ takes the registered library services, so an import reaches the main window; `Th
 `MoodAnalysisService` is registered once, `BrainstormService.Factory` creates a brainstorm service for each window on
 the shared `BrainstormSessions` (the stored sessions and the queue of each session), `BrainstormModels` (the
 language model of a session) and `BrainstormTools` (the tools of the assistant, with the one `YouTubeInfoService` and
-the `BrainstormLibrary` on the moods, frames, favorites and saved images).
+the `BrainstormLibrary` on the moods, frames, favorites and saved images). The MCP tools `list_brainstorms` and
+`get_brainstorm` (`mcp.BrainstormReadTools`) only read the same `BrainstormSessions`.
 `RequestResponseManager` takes its infrastructure: the `ChatEntryTracker` on the store thread of the one
 `GenerationWorkers`, the `ImageFileStore` with a download client of the one registered `net.HttpClients`, and the
 I/O executor; it builds its flows (`JobPollingFlow`, `SynchronousImageFlow`, `VideoFlow`) on them.
@@ -389,7 +390,13 @@ session, so an answer lands in the chat that asked, sends the requests and hands
 form. The groups start as the main window has them and show each draft over that: what the draft sets is ticked, an
 unticked field shows what the main window keeps; their services carry no configuration, so the brainstorm remembers
 no choice. The assistant learns the moods, frames and saved images through the tools of `BrainstormLibrary` instead
-of the system prompt; the lookups count against none of the research calls of a turn.
+of the system prompt; the lookups count against none of the research calls of a turn. When the user confirms adopting
+the draft in the chat, the model calls `adopt_draft` (`BrainstormTools`, offered only for a message of the user and a
+draft with a prompt). The call ends the turn without another request (`BrainstormReply.isAction`), and the dialog
+runs the same `BrainstormResultForm.adopt` as the button, on the form as it is shown. `generate_images` works the same
+way, but the window stays open: the dialog hands the values and the number of images to its `Generator`, the main
+window, which builds the order with `ui.controller.BrainstormOrder` instead of setting its fields, so one image leaves
+nothing behind for the next; a new building block goes into the list of the user only with "Adopt".
 
 ## Folders and settings
 

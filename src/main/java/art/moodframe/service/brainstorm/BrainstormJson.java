@@ -112,6 +112,27 @@ public final class BrainstormJson {
     }
 
     /**
+     * Returns the JSON form of the values adopted or generated of a draft, readable again by
+     * {@link #draft(JSONObject)}: only what is set, without the facts and the reasons.
+     *
+     * @param adopted the adopted values
+     * @return the JSON object
+     */
+    public static JSONObject settings(BrainstormDraft adopted) {
+        JSONObject json = toJson(adopted);
+        for (String key : List.of("media_type", "style_reason", "model_reason", "facts"))
+            json.remove(key);
+        if (adopted.getDurationSeconds() == null)
+            json.remove("video");
+        if (adopted.getSavedImages().isEmpty())
+            json.remove("saved_images");
+        for (String key : List.copyOf(json.keySet()))
+            if (json.isNull(key))
+                json.remove(key);
+        return json;
+    }
+
+    /**
      * Reads a block: a plain name (older drafts, a mood) or an object with id, name, text, colors, settings and
      * is_new. Without is_new, a block with a text, colors or settings counts as new; settings that leave every value
      * "any" count as none.

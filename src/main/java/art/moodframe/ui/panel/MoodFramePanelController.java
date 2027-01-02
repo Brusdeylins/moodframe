@@ -456,6 +456,11 @@ public class MoodFramePanelController {
         return selectedBlocks(reference);
     }
 
+    /** Whether the building blocks also go into the prompt with a reference image ("Apply mood"). */
+    public boolean appliesMoodToReference() {
+        return moodApplyCheckBox.isSelected();
+    }
+
     /** The target aspect ratio. */
     public String aspectRatio() {
         return aspectRatioComboBox.getValue();

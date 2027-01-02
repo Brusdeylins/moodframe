@@ -9,6 +9,7 @@ import art.moodframe.model.ResearchNote;
 import art.moodframe.model.SavedImage;
 import art.moodframe.service.provider.ChatTurn;
 import art.moodframe.util.I18nManager;
+import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,7 +41,7 @@ final class BrainstormConversation {
      * An answer of the assistant.
      *
      * @param reply the parsed reply, with the research of this turn
-     * @param raw   the text of the language model, as it is stored
+     * @param raw   the text of the language model, as it is stored; null if the answer adopts or generates the draft
      */
     record Answer(BrainstormReply reply, String raw) {
     }
@@ -94,9 +95,19 @@ final class BrainstormConversation {
         List<ResearchNote> notes = new ArrayList<>();
         List<String> videoTurns = tools.watchLinked(new BrainstormTools.Request(session.getId(), models.of(session),
                 status, check), message, notes);
-        String raw = askWithTools(session, systemPrompt, history, videoTurns, notes, status, check);
 
-        BrainstormReply reply;
+        /*  Only words of the user adopt or generate, never a change in the panel, and only a draft with a prompt  */
+        boolean adoptable = BrainstormMessage.ROLE_USER.equals(message.getRole()) && !currentDraft.isEmpty()
+                && !BrainstormJson.draft(new JSONObject(currentDraft)).getPrompt().isBlank();
+        ChatTurn.Model answer = askWithTools(session, systemPrompt, history, videoTurns, notes, adoptable, status,
+                check);
+        BrainstormReply reply = BrainstormTools.actionOf(answer);
+        if (reply != null) {
+            reply.setResearch(notes);
+            return new Answer(reply, null);
+        }
+
+        String raw = answer.text();
         try {
             reply = BrainstormReply.parse(raw);
         }
@@ -116,9 +127,12 @@ final class BrainstormConversation {
      * the lookups of the library are no research and do not count. The turns of a conversation are rebuilt from the
      * stored text messages, the watched videos and the tool rounds of the current turn exist only here. The language
      * model is read for every request, so a change of the engine applies at once.
+     *
+     * @return the JSON reply, or the call that adopts or generates the draft, which the window does without a reply
      */
-    private String askWithTools(BrainstormSession session, String systemPrompt, List<BrainstormMessage> history,
-            List<String> videoTurns, List<ResearchNote> notes, Consumer<String> status, Runnable check) {
+    private ChatTurn.Model askWithTools(BrainstormSession session, String systemPrompt, List<BrainstormMessage> history,
+            List<String> videoTurns, List<ResearchNote> notes, boolean adoptable, Consumer<String> status,
+            Runnable check) {
         List<ChatTurn> turns = new ArrayList<>();
         for (BrainstormMessage message : history)
             turns.add(BrainstormMessage.ROLE_ASSISTANT.equals(message.getRole())
@@ -130,10 +144,12 @@ final class BrainstormConversation {
         for (int round = 0; round < MAX_ROUNDS; round++) {
             check.run();
             ChatModel model = models.of(session);
-            ChatTurn.Model answer = model.chatTurn(systemPrompt, List.copyOf(turns), tools.offeredTo(model),
-                    calls >= MAX_TOOL_CALLS || round == MAX_ROUNDS - 1).join();
+            ChatTurn.Model answer = model.chatTurn(systemPrompt, List.copyOf(turns),
+                    tools.offeredTo(model, adoptable), calls >= MAX_TOOL_CALLS || round == MAX_ROUNDS - 1).join();
             if (answer.calls().isEmpty())
-                return answer.text();
+                return answer;
+            if (adoptable && BrainstormTools.actionOf(answer) != null)
+                return answer;
 
             turns.add(answer);
 

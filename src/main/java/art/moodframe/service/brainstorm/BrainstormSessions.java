@@ -59,7 +59,12 @@ public class BrainstormSessions {
                 "Failed to create brainstorm session");
     }
 
-    List<BrainstormSession> list() {
+    /**
+     * Lists the sessions.
+     *
+     * @return the sessions in the order of the history
+     */
+    public List<BrainstormSession> list() {
         return access.call(repository::findAllSessions, new ArrayList<>(), "Failed to load brainstorm sessions");
     }
 
@@ -92,7 +97,13 @@ public class BrainstormSessions {
                 "Failed to store brainstorm message for session: " + sessionId);
     }
 
-    List<BrainstormMessage> messages(String sessionId) {
+    /**
+     * Reads the messages of a session.
+     *
+     * @param sessionId the session id
+     * @return the messages, oldest first; empty for an unknown session
+     */
+    public List<BrainstormMessage> messages(String sessionId) {
         return access.call(() -> repository.findMessages(sessionId), new ArrayList<>(),
                 "Failed to load brainstorm messages for session: " + sessionId);
     }
@@ -103,7 +114,13 @@ public class BrainstormSessions {
                 "Failed to store brainstorm draft for session: " + sessionId);
     }
 
-    Optional<BrainstormDraft> latestDraft(String sessionId) {
+    /**
+     * Reads the latest draft of a session.
+     *
+     * @param sessionId the session id
+     * @return the draft, empty if there is none yet
+     */
+    public Optional<BrainstormDraft> latestDraft(String sessionId) {
         Optional<String> json = access.call(() -> repository.findLatestDraft(sessionId), Optional.empty(),
                 "Failed to load latest brainstorm draft for session: " + sessionId);
         try {

@@ -5,6 +5,8 @@ import art.moodframe.config.ConfigMocks;
 import art.moodframe.config.LibraryPaths;
 import art.moodframe.config.ServiceFactory;
 import art.moodframe.database.DatabaseManager;
+import art.moodframe.mcp.McpService;
+import art.moodframe.mcp.McpTools;
 import art.moodframe.model.ApiProvider;
 import art.moodframe.model.BrainstormSession;
 import art.moodframe.model.Chat;
@@ -29,6 +31,7 @@ import art.moodframe.repository.FrameRepository;
 import art.moodframe.repository.MoodRepository;
 import art.moodframe.repository.PromptBlockRepository;
 import art.moodframe.repository.SavedImageRepository;
+import art.moodframe.service.ConfigurationExporter;
 import art.moodframe.service.brainstorm.BrainstormService;
 import art.moodframe.service.brainstorm.MoodAnalysisService;
 import art.moodframe.service.brainstorm.TestBrainstorm;
@@ -44,6 +47,7 @@ import art.moodframe.service.chat.ImageTrashGroup;
 import art.moodframe.service.chat.ModelLock;
 import art.moodframe.service.chat.ThumbnailManager;
 import art.moodframe.service.generation.EntryActions;
+import art.moodframe.service.generation.GenerationOrder;
 import art.moodframe.service.generation.GenerationService;
 import art.moodframe.service.generation.ModelLabels;
 import art.moodframe.service.generation.RequestResponseManager;
@@ -57,6 +61,7 @@ import art.moodframe.service.library.PromptBlockService;
 import art.moodframe.service.library.SavedImageService;
 import art.moodframe.service.provider.GenerationJobInfo;
 import art.moodframe.service.provider.ProviderException;
+import art.moodframe.service.provider.ChatTurn;
 import art.moodframe.service.provider.ProviderRegistry;
 import art.moodframe.service.provider.bfl.BflApiService;
 import art.moodframe.service.provider.gemini.GeminiApiService;
@@ -1897,6 +1902,29 @@ class MainWindowFlowsTest {
         }
     }
 
+    /** The settings open at a fixed size, so no system offers to maximize them. */
+    @Test
+    void theSettingsCannotBeMaximized() throws Exception {
+        register(McpService.class, new McpService(config, new McpTools()));
+        register(ConfigurationExporter.class, mock(ConfigurationExporter.class));
+        Callable<DialogPane> settings = () -> Window.getWindows().stream()
+                .filter((window) -> window.isShowing() && window.getScene() != null)
+                .map((window) -> window.getScene().getRoot())
+                .filter((node) -> node.getStyleClass().contains("settings-dialog"))
+                .map(DialogPane.class::cast).findFirst().orElse(null);
+
+        /*  not waited for: the click returns once the dialog is closed  */
+        Platform.runLater(() -> ((Button) root.lookup("#settingsButton")).fire());
+        waitUntil("the settings show", () -> settings.call() != null);
+        DialogPane pane = onFx(settings);
+        Stage window = (Stage) pane.getScene().getWindow();
+
+        assertFalse(onFx(window::isResizable));
+        waitUntil("the whole settings show", () -> window.getWidth() >= 730 && window.getHeight() >= 700);
+        onFxThread(() -> ((Button) pane.lookupButton(pane.getButtonTypes().getFirst())).fire());
+        waitUntil("the settings are closed", () -> !window.isShowing());
+    }
+
     // ===== 9. The brainstorm =====
 
     /**
@@ -1935,6 +1963,151 @@ class MainWindowFlowsTest {
         assertEquals("a lighthouse in a storm, wide angle", prompt().getText());
         assertEquals(model, controller.generationPanel().modelItem());
         assertEquals(0, generations.get(), "nothing went to a provider");
+    }
+
+    /**
+     * "Generate" confirmed in the chat orders the draft in the background, twice in a row: the images arrive in the
+     * open chat, the brainstorm stays open and tells so, and no field, attachment or list of the window changes.
+     */
+    @Test
+    void theBrainstormGeneratesInTheBackgroundAndLeavesTheWindowAsItIs() throws Exception {
+        Path png = Files.createTempFile("saved", ".png");
+        Files.write(png, Base64.getDecoder().decode(testImage));
+        SavedImage logo = savedImages.save(png, "ACME Logo", "the company logo", "Keep the logo").image();
+        Chat chat = createChat("Ads");
+        open(chat);
+        chooseGemini();
+        config.accounts().setValidated(ApiProvider.GOOGLE_GEMINI, true);
+        config.accounts().setChatOk(ApiProvider.GOOGLE_GEMINI, true);
+        config.accounts().setWebSearch(ApiProvider.GOOGLE_GEMINI, true);
+        GeminiApiService gemini = ServiceFactory.getInstance().getService(GeminiApiService.class);
+        doAnswer((invocation) -> CompletableFuture.completedFuture(new ChatTurn.Model("",
+                List.of(new ChatTurn.ToolCall("call_0", "generate_images", new org.json.JSONObject()
+                        .put("image_count", 2).put("confirmation", "2"))), null)))
+                .when(gemini).chatTurn(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        onFxThread(() -> {
+            controller.refreshApiKeyStatus();
+            controller.moodFramePanel().setAspectRatio("16:9");
+            controller.moodFramePanel().setResolution("1K");
+            prompt().setText("my own idea");
+        });
+        MoodFramePanelController.Selection before = onFx(() -> controller.moodFramePanel().selection());
+
+        BrainstormSession session = brainstormSessions.createSession("Ads");
+        brainstormSessions.addDraft(session.getId(), new org.json.JSONObject().put("prompt", "an ad with the logo")
+                .put("mood", new org.json.JSONObject().put("id", "std:mood:quiet-morning").put("name", "Quiet Morning"))
+                .put("light", new org.json.JSONObject().put("name", "Neon Rain").put("text", "neon light in the rain")
+                        .put("is_new", true))
+                .put("aspect_ratio", "1:1")
+                .put("saved_images", new org.json.JSONArray()
+                        .put(new org.json.JSONObject().put("id", logo.id()).put("name", logo.name())))
+                .toString());
+        onFxThread(() -> brainstormButton().fire());
+        BrainstormDialog dialog = onFx(() -> Window.getWindows().stream()
+                .filter((window) -> window instanceof BrainstormDialog && window.isShowing())
+                .map(BrainstormDialog.class::cast).findFirst().orElse(null));
+        javafx.scene.Parent brainstorm = dialog.getScene().getRoot();
+        waitUntil("the draft shows", () -> brainstorm.lookupAll(".text-area").stream().map(TextArea.class::cast)
+                .anyMatch((area) -> "an ad with the logo".equals(area.getText())));
+
+        for (int round = 1; round <= 2; round++) {
+            int entries = round;
+            onFxThread(() -> {
+                TextArea input = brainstorm.lookupAll(".text-area").stream().map(TextArea.class::cast)
+                        .filter((area) -> I18nManager.getText("brainstorm.input.prompt").equals(area.getPromptText()))
+                        .findFirst().orElseThrow();
+                input.setText("2");
+                brainstorm.lookupAll(".button").stream().map(Button.class::cast)
+                        .filter((button) -> I18nManager.getText("brainstorm.send").equals(button.getText()))
+                        .findFirst().orElseThrow().fire();
+            });
+            waitUntil("the images of round " + round + " are there", () -> chat.getEntries().size() == entries
+                    && chat.getEntries().get(entries - 1).getStatus() == ChatEntry.Status.COMPLETED);
+        }
+
+        assertTrue(dialog.isShowing(), "the brainstorm stays open");
+        ChatEntry entry = chat.getEntries().get(1);
+        assertEquals("an ad with the logo", entry.getUserPrompt());
+        assertEquals(2, entry.getImages().size());
+        assertEquals("1:1", entry.getSize());
+        assertEquals(List.of(logo.id()), entry.getSavedImageIds());
+        assertEquals(4, generations.get(), "two images each time");
+        assertEquals(2, brainstormSessions.findMessages(session.getId()).stream()
+                .filter((message) -> message.getContent().contains("generation_started")).count());
+        org.json.JSONObject settings = brainstormSessions.findMessages(session.getId()).stream()
+                .map((message) -> message.getContent()).filter((text) -> text.contains("generation_started"))
+                .map((text) -> new org.json.JSONObject(text.substring(text.indexOf('{')))).findFirst().orElseThrow()
+                .getJSONObject("settings");
+        assertEquals("an ad with the logo", settings.getString("prompt"));
+        assertEquals(GEMINI_FAMILY, settings.getString("target_model"));
+        assertEquals("Quiet Morning", settings.getJSONObject("mood").getString("name"));
+        assertEquals("neon light in the rain", settings.getJSONObject("light").getString("text"));
+        assertEquals("ACME Logo", settings.getJSONArray("saved_images").getJSONObject(0).getString("name"));
+        assertFalse(settings.has("frame") || settings.has("resolution"), "what the window kept is not told");
+        String line = I18nManager.getText("brainstorm.event.generating", "2") + ": " + GEMINI_FAMILY
+                + " · Quiet Morning · Neon Rain · 1:1 · ACME Logo";
+        waitUntil("the chat names the values", () -> shows(brainstorm, line));
+
+        assertEquals(before, onFx(() -> controller.moodFramePanel().selection()), "the window keeps its choices");
+        assertEquals("my own idea", prompt().getText());
+        assertEquals(List.of(), onFx(() -> controller.generationPanel().savedImageIds()));
+        assertFalse(ServiceFactory.getInstance().getService(PromptBlockService.class)
+                .exists(art.moodframe.model.PromptBlock.Type.LIGHT, "Neon Rain"), "only Adopt fills the list");
+    }
+
+    /*  whether a label or text below a node shows the text, the content of a scroll pane included  */
+    private static boolean shows(Node node, String text) {
+        if (node instanceof Label label && text.equals(label.getText())
+                || node instanceof javafx.scene.text.Text shown && text.equals(shown.getText()))
+            return true;
+        if (node instanceof javafx.scene.control.ScrollPane pane && pane.getContent() != null
+                && shows(pane.getContent(), text))
+            return true;
+        return node instanceof Parent parent && parent.getChildrenUnmodifiable().stream()
+                .anyMatch((child) -> shows(child, text));
+    }
+
+    /**
+     * The order of a draft without image takes its mood with the new light in place of the one of the mood, and keeps
+     * of the window what the draft leaves open; a video is one.
+     */
+    @Test
+    void theOrderOfADraftTakesItsNewBlockAndKeepsTheRestOfTheWindow() throws Exception {
+        MoodFramePanelController.Selection window = new MoodFramePanelController.Selection(null, false,
+                Map.of(Mood.Field.CAMERA, "std:camera:classic-portrait"), java.util.Set.of(), null, false, "16:9",
+                "2K");
+        GenerationOrder.Parameters parameters = new GenerationOrder.Parameters(7L, 2, 2, false, null, null, null,
+                null, null);
+        BrainstormOrder draft = new BrainstormOrder(
+                ServiceFactory.getInstance().getService(GenerationService.class), moods, frames, savedImages);
+        Map<Mood.Field, art.moodframe.model.BrainstormDraft.Block> blocks = Map.of(
+                Mood.Field.LIGHT, new art.moodframe.model.BrainstormDraft.Block(null, "Neon Rain", "neon light",
+                        List.of(), true),
+                Mood.Field.COLOR, new art.moodframe.model.BrainstormDraft.Block(null, "Sea", null,
+                        List.of("#112233"), true));
+        BrainstormOrder.Window chosen = new BrainstormOrder.Window(null, window, false, parameters,
+                new GenerationAttachments.Sent(List.of(), List.of(), List.of()));
+        String image = onFx(() -> controller.generationPanel().modelItems().stream()
+                .filter((item) -> item.startsWith(GEMINI_FAMILY)).findFirst().orElseThrow());
+        String video = onFx(() -> controller.generationPanel().modelItems().stream().filter((item) ->
+                GenerationModel.fromLocalizedDisplayName(item).isVideoModel()).findFirst().orElseThrow());
+
+        GenerationOrder order = draft.build(new BrainstormDialog.Result("a pier", image, "std:mood:quiet-morning",
+                blocks, null, null, null, null, List.of(), false), 3, chosen);
+        assertEquals("neon light", order.blocks().light().getText());
+        assertEquals(List.of("#112233"), order.blocks().palette().getColors());
+        assertEquals("std:camera:classic-portrait", order.blocks().camera().getId(), "as the window has it");
+        assertEquals("Quiet Morning", order.mood().getName());
+        assertTrue(order.moodChanged());
+        assertEquals("16:9", order.target().aspectRatio());
+        assertEquals("2K", order.target().resolution());
+        assertEquals(3, order.imageCount());
+        assertEquals(7L, order.parameters().seed());
+
+        GenerationOrder clip = draft.build(new BrainstormDialog.Result("a pier", video, null, Map.of(), null, null, 5,
+                null, List.of(), false), 3, chosen);
+        assertEquals(1, clip.imageCount(), "a video is one");
+        assertEquals(5, clip.parameters().videoSeconds());
     }
 
     /**

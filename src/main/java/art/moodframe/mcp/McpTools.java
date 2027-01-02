@@ -1,6 +1,7 @@
 package art.moodframe.mcp;
 
 import art.moodframe.config.ApplicationConfig;
+import art.moodframe.service.brainstorm.BrainstormSessions;
 import art.moodframe.service.brainstorm.MoodAnalysisService;
 import art.moodframe.service.chat.ChatLibrary;
 import art.moodframe.service.chat.ThumbnailManager;
@@ -109,7 +110,7 @@ public class McpTools {
     private final Map<String, Tool> tools = new LinkedHashMap<>();
 
     /**
-     * Creates the reading tools of the chats, the library and the models.
+     * Creates the reading tools of the chats, the library, the models and the brainstorms.
      *
      * @param config      the configuration (enabled providers, keys, defaults of the parameters)
      * @param chats       the chats of the main window
@@ -119,6 +120,7 @@ public class McpTools {
      * @param frames      the frames
      * @param favorites   the favorites
      * @param savedImages the saved images
+     * @param brainstorms the stored brainstorms
      * @param trash       the trash
      * @param events      where a download is reported for the status bar
      * @param providers   the providers: their models to choose from and their prompt limits
@@ -126,11 +128,13 @@ public class McpTools {
      */
     public static McpTools reading(ApplicationConfig config, ChatLibrary chats, MoodService moods,
             PromptBlockService blocks, ColorStyleService colors, FrameService frames, FavoriteService favorites,
-            SavedImageService savedImages, TrashCenter trash, LibraryEvents events, ProviderRegistry providers) {
+            SavedImageService savedImages, BrainstormSessions brainstorms, TrashCenter trash, LibraryEvents events,
+            ProviderRegistry providers) {
         McpTools tools = new McpTools();
         new ChatTools(chats, events, config.paths().downloads()).addTo(tools);
         new LibraryTools(config, moods, blocks, colors, frames, favorites, trash, providers).addTo(tools);
         new SavedImageTools(savedImages).addTo(tools);
+        new BrainstormReadTools(brainstorms).addTo(tools);
         return tools;
     }
 
@@ -146,6 +150,7 @@ public class McpTools {
      * @param frames      the frames
      * @param favorites   the favorites
      * @param savedImages the saved images
+     * @param brainstorms the stored brainstorms
      * @param trash       the trash
      * @param events      where a download is reported for the status bar
      * @param generation  carries out and cancels the generation orders
@@ -155,10 +160,10 @@ public class McpTools {
      */
     public static McpTools all(ApplicationConfig config, ChatLibrary chats, MoodService moods,
             PromptBlockService blocks, ColorStyleService colors, FrameService frames, FavoriteService favorites,
-            SavedImageService savedImages, TrashCenter trash, LibraryEvents events, GenerationService generation,
-            MoodAnalysisService analysis, ThumbnailManager thumbnails) {
-        McpTools tools = reading(config, chats, moods, blocks, colors, frames, favorites, savedImages, trash, events,
-                generation.providers());
+            SavedImageService savedImages, BrainstormSessions brainstorms, TrashCenter trash, LibraryEvents events,
+            GenerationService generation, MoodAnalysisService analysis, ThumbnailManager thumbnails) {
+        McpTools tools = reading(config, chats, moods, blocks, colors, frames, favorites, savedImages, brainstorms,
+                trash, events, generation.providers());
         new ChatEditTools(chats, generation).addTo(tools);
         new LibraryEditTools(chats, moods, blocks, colors, frames, favorites, trash, analysis).addTo(tools);
         new GenerateTools(config, chats, moods, blocks, colors, frames, savedImages, generation).addTo(tools);

@@ -4,7 +4,10 @@ import art.moodframe.config.ApplicationConfig;
 import art.moodframe.model.BrainstormDraft;
 import art.moodframe.model.BrainstormMessage;
 import art.moodframe.model.BrainstormSession;
+import art.moodframe.model.Frame;
+import art.moodframe.model.ModelFamilies;
 import art.moodframe.model.Mood;
+import art.moodframe.model.SavedImage;
 import art.moodframe.service.brainstorm.BrainstormContext;
 import art.moodframe.service.brainstorm.BrainstormReply;
 import art.moodframe.service.brainstorm.BrainstormService;
@@ -88,6 +91,37 @@ public class BrainstormDialog extends Stage {
     public record Groups(MoodFramePanelController.Services services, MoodFramePanelController.Selection selection) {
     }
 
+    /** Generates a draft in the background while the brainstorm stays open; called on the JavaFX thread. */
+    @FunctionalInterface
+    public interface Generator {
+
+        /**
+         * Generates a draft.
+         *
+         * @param result   the values of the draft
+         * @param images   the number of images
+         * @param progress told on the JavaFX thread what becomes of it
+         */
+        void generate(Result result, int images, Progress progress);
+    }
+
+    /** What becomes of a generation in the background. */
+    public interface Progress {
+
+        /** The order is placed. */
+        void ordered();
+
+        /** The images are in the chat of the main window. */
+        void finished();
+
+        /**
+         * The order was refused, or failed after it was placed.
+         *
+         * @param reason the reason for the user
+         */
+        void failed(String reason);
+    }
+
     private final BrainstormService service;
     private final ApplicationConfig config;
     private final BrainstormContext context;
@@ -96,6 +130,9 @@ public class BrainstormDialog extends Stage {
 
     /*  true while "Adopt" does nothing, e.g. while an attached image of the main window is taken in  */
     private BooleanSupplier adoptBlocked = () -> false;
+
+    /*  generates a draft in the background, null while nobody does  */
+    private Generator generator;
 
     /** The state of every chat of the history that was touched, by session id. */
     private final Map<String, BrainstormChat> chats = new HashMap<>();
@@ -150,7 +187,7 @@ public class BrainstormDialog extends Stage {
 
         history = new BrainstormHistory(service, worker,
                 (BrainstormSession listed) -> chatOf(listed).markerProperty(), new HistoryListener());
-        chatView = new BrainstormChatView(config, service, new ChatListener());
+        chatView = new BrainstormChatView(config, service, context.moods(), new ChatListener());
         resultForm = new BrainstormResultForm(context, currentModel, groups, worker.executor(), new ResultListener());
         SplitPane root = new SplitPane(history, chatView, resultForm);
         root.getStyleClass().add("grip-split-pane");
@@ -298,7 +335,7 @@ public class BrainstormDialog extends Stage {
             /*  The AI reads it with the next message: another image asked for then starts a new round; it is stored
                 on the queue of the session  */
             if (chat.session != null)
-                service.noteAdopted(chat.session);
+                service.noteAdopted(chat.session, valuesOf(result));
             onAdopt.accept(result);
             close();
         }
@@ -311,6 +348,15 @@ public class BrainstormDialog extends Stage {
      */
     public void setAdoptBlocked(BooleanSupplier adoptBlocked) {
         this.adoptBlocked = adoptBlocked;
+    }
+
+    /**
+     * Lets the user generate a draft from the chat in the background.
+     *
+     * @param generator generates the draft
+     */
+    public void setGenerator(Generator generator) {
+        this.generator = generator;
     }
 
     /** Shows the title of the shown chat as listed (the AI or the user may have renamed it), for a new chat its own. */
@@ -504,6 +550,8 @@ public class BrainstormDialog extends Stage {
                 target.failed(open);
                 chatView.addEvent(target, cause.getMessage());
             }
+            else if (reply.isAction())
+                target.answered(open);
             else {
                 target.answered(open);
                 chatView.showReply(target, reply);
@@ -514,7 +562,82 @@ public class BrainstormDialog extends Stage {
             if (open)
                 applyBusy(target);
             history.refresh();
+            if (cause == null && reply.isAdoption())
+                adoptConfirmed(target);
+            else if (cause == null && reply.isAction())
+                generateConfirmed(target, reply.getImagesToGenerate());
         }, worker.fx());
+    }
+
+    /**
+     * Adopts the draft of a chat whose user confirmed it in words, as a click on "Adopt" does: what the result shows
+     * and ticks is adopted and the window closes. A window closed meanwhile adopts nothing; if it stays open (another
+     * chat is shown, an image is being attached, a new block has no free name), the chat asks for the click.
+     */
+    private void adoptConfirmed(BrainstormChat target) {
+        if (!isShowing())
+            return;
+        if (target == chat)
+            resultForm.adopt();
+        if (isShowing())
+            chatView.addEvent(target, I18nManager.getText("brainstorm.adopt.open"));
+    }
+
+    /**
+     * Generates the draft of a chat whose user confirmed it in words, in the background: what the result shows and
+     * ticks is ordered, the window stays open and the chat tells what becomes of it. A window closed meanwhile orders
+     * nothing; while another chat is shown or an image is being attached, the chat asks to confirm again.
+     */
+    private void generateConfirmed(BrainstormChat target, int images) {
+        if (!isShowing())
+            return;
+        if (generator == null || target != chat || adoptBlocked.getAsBoolean()) {
+            chatView.addEvent(target, I18nManager.getText("brainstorm.generate.open"));
+            return;
+        }
+        Result result = resultForm.toGenerate();
+        BrainstormDraft ordered = valuesOf(result);
+        generator.generate(result, images, new Progress() {
+            @Override
+            public void ordered() {
+                service.noteGenerating(target.session, ordered, images);
+                chatView.addEvent(target, chatView.describeEvent(
+                        BrainstormService.generationEvent(ordered, images).toString()));
+            }
+
+            @Override
+            public void finished() {
+                chatView.addEvent(target, I18nManager.getText("brainstorm.generate.finished"));
+            }
+
+            @Override
+            public void failed(String reason) {
+                chatView.addEvent(target, I18nManager.getText("brainstorm.generate.failed", reason));
+            }
+        });
+    }
+
+    /*  the adopted values as the session keeps them: with names, as an entry may be gone later, and the model as its
+        family, like a draft names it  */
+    private BrainstormDraft valuesOf(Result result) {
+        BrainstormDraft values = new BrainstormDraft();
+        values.setPrompt(result.prompt());
+        values.setTargetModel(result.targetModel() != null ? ModelFamilies.familyOf(result.targetModel()) : null);
+        context.moods().stream().filter((Mood mood) -> mood.getId().equals(result.moodId())).findFirst()
+                .ifPresent((Mood mood) -> values.setMood(reference(mood.getId(), mood.getName())));
+        result.blocks().forEach(values::setBlock);
+        context.frames().stream().filter((Frame frame) -> frame.getId().equals(result.frameId())).findFirst()
+                .ifPresent((Frame frame) -> values.setFrame(reference(frame.getId(), frame.getName())));
+        values.setAspectRatio(result.aspectRatio());
+        values.setResolution(result.resolution());
+        values.setDurationSeconds(result.durationSeconds());
+        context.savedImages().stream().filter((SavedImage image) -> result.savedImageIds().contains(image.id()))
+                .forEach((SavedImage image) -> values.getSavedImages().add(reference(image.id(), image.name())));
+        return values;
+    }
+
+    private static BrainstormDraft.Block reference(String id, String name) {
+        return new BrainstormDraft.Block(id, name, null, List.of(), false);
     }
 
     /** Shows whether the shown chat waits for the AI: its input and the result are disabled meanwhile. */
