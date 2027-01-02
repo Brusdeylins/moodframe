@@ -74,6 +74,7 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -144,6 +145,9 @@ public class MainWindowController implements I18nChangeListener {
         is none  */
     private UpdateCheckService updates;
     private UpdateCheckService.Result update;
+
+    /*  Whether the update hint stands for the version for ARM instead  */
+    private boolean armVersionMissed;
 
     // The parts of the window
     @FXML
@@ -1032,33 +1036,41 @@ public class MainWindowController implements I18nChangeListener {
 
     /**
      * Looks for a newer version in the background, on every system, and shows the hint behind the version if there is
-     * one.
+     * one; else the hint at the version for ARM, where Windows emulates the Intel version.
      */
     private void setupUpdateCheck() {
         if (updates != null)
-            updates.checkAtStart().thenAccept((found) -> found.ifPresent((result) ->
-                    Platform.runLater(() -> showUpdateHint(result))));
+            updates.checkAtStart().thenAccept((found) -> {
+                boolean arm = found.isEmpty() && updates.isArmVersionMissed();
+                if (found.isPresent() || arm)
+                    Platform.runLater(() -> showUpdateHint(found.orElse(null), arm));
+            });
     }
 
-    /*  Shows the hint of a newer version behind the version, its text and its symbol, or hides it for null  */
-    private void showUpdateHint(UpdateCheckService.Result result) {
+    /*  Shows the hint of a newer version or of the one for ARM behind the version, its text and its symbol, or hides
+        it for neither  */
+    private void showUpdateHint(UpdateCheckService.Result result, boolean arm) {
         update = result;
-        updateHintLabel.setVisible(result != null);
-        updateHintLabel.setManaged(result != null);
-        updateHintLabel.setText(I18nManager.getText("update.hint"));
-        updateButton.setVisible(result != null);
-        updateButton.setManaged(result != null);
-        updateTooltip.setText(result != null ? I18nManager.getText("update.newer", result.available()) : "");
+        armVersionMissed = arm;
+        boolean shown = result != null || arm;
+        updateHintLabel.setVisible(shown);
+        updateHintLabel.setManaged(shown);
+        updateHintLabel.setText(I18nManager.getText(result == null && arm ? "update.arm.hint" : "update.hint"));
+        updateButton.setVisible(shown);
+        updateButton.setManaged(shown);
+        updateTooltip.setText(result != null ? I18nManager.getText("update.newer", result.available())
+                : arm ? I18nManager.getText("update.arm.header") : "");
     }
 
     /**
-     * Opens the steps of the update; hiding the hint for this version removes it from the header.
+     * Opens the steps of the update or to the version for ARM; hiding the hint removes it from the header.
      */
     @FXML
     private void onUpdateClicked() {
-        if (UpdateDialog.showAndWait(updateButton.getScene().getWindow(), updates,
-                CompletableFuture.completedFuture(update)))
-            showUpdateHint(null);
+        Window owner = updateButton.getScene().getWindow();
+        if (update != null ? UpdateDialog.showAndWait(owner, updates, CompletableFuture.completedFuture(update))
+                : UpdateDialog.showArmAndWait(owner, updates))
+            showUpdateHint(null, false);
     }
 
     /**
@@ -1168,8 +1180,7 @@ public class MainWindowController implements I18nChangeListener {
             librarySidebarController.refreshGroups();
             infoTooltip.setText(I18nManager.getText("main.info.tooltip"));
             settingsTooltip.setText(I18nManager.getText("main.settings.tooltip"));
-            if (update != null)
-                showUpdateHint(update);
+            showUpdateHint(update, armVersionMissed);
             inputBar.updateTexts();
             inputBar.updateBrainstorm(config, librarySidebarController.hasActiveChat());
 

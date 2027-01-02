@@ -150,6 +150,24 @@ public class ApplicationConfig {
     }
 
     /**
+     * Checks if the user hid the hint at the version for ARM, shown where Windows emulates the Intel version.
+     *
+     * @return true if hidden
+     */
+    public boolean isArmHintDismissed() {
+        return store.getBoolean("update.dismissed.arm", false);
+    }
+
+    /**
+     * Hides the hint at the version for ARM or shows it again.
+     *
+     * @param dismissed true to hide it
+     */
+    public void setArmHintDismissed(boolean dismissed) {
+        store.set("update.dismissed.arm", String.valueOf(dismissed));
+    }
+
+    /**
      * Tells whether the settings file could not be read at the start: the defaults apply, and the unreadable file was
      * copied beside it (see {@link #unreadableConfigCopy()}) before anything overwrote it.
      *

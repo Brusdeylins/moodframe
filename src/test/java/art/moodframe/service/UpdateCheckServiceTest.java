@@ -147,6 +147,33 @@ class UpdateCheckServiceTest {
         assertEquals(Collections.nCopies(4, "/download/metadata.properties"), requests);
     }
 
+    /*  the packaged app, built for an architecture, on a computer with or without an ARM processor  */
+    private UpdateCheckService built(String os, String arch, boolean arm, boolean packaged) {
+        Properties properties = system(os, "C:\\Program Files\\MoodFrame", packaged);
+        properties.setProperty("os.arch", arch);
+        return new UpdateCheckService(config, properties) {
+            @Override
+            boolean hasArmProcessor() {
+                return arm;
+            }
+        };
+    }
+
+    @Test
+    void pointsToTheVersionForArmOnlyWhereWindowsEmulatesTheIntelVersion() {
+        assertTrue(built("Windows 11", "amd64", true, true).isArmVersionMissed(), "emulated");
+        assertFalse(built("Windows 11", "amd64", false, true).isArmVersionMissed(), "an Intel computer");
+        assertFalse(built("Windows 11", "aarch64", true, true).isArmVersionMissed(), "the version for ARM");
+        assertFalse(built("Windows 11", "amd64", true, false).isArmVersionMissed(), "started from the source");
+        assertFalse(built("Mac OS X", "amd64", true, true).isArmVersionMissed());
+        assertFalse(built("Linux", "amd64", true, true).isArmVersionMissed());
+
+        built("Windows 11", "amd64", true, true).dismissArmHint();
+        verify(config).setArmHintDismissed(true);
+        when(config.isArmHintDismissed()).thenReturn(true);
+        assertFalse(built("Windows 11", "amd64", true, true).isArmVersionMissed(), "hidden by the user");
+    }
+
     @Test
     void asksNeitherFromTheSourceNorInADevBuild() throws Exception {
         UpdateCheckService source = service(system("Linux", "/home/user/moodframe", false), true);

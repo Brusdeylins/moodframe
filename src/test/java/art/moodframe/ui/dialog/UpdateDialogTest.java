@@ -68,6 +68,10 @@ class UpdateDialogTest {
                     assertTrue(tarball.endsWith(UpdateCheckService.INSTALL_URL));
                     assertFalse(tarball.contains("AUR"), "no hint at the AUR: " + tarball);
 
+                    VBox arm = UpdateDialog.armSteps();
+                    assertTrue(texts(arm).contains(UpdateCheckService.INSTALL_URL));
+                    assertTrue(texts(arm).contains(".moodframe"), "what stays: " + texts(arm));
+
                     String arch = texts(UpdateDialog.steps(UpdateCheckService.Package.AUR));
                     if (UpdateCheckService.AUR_PUBLISHED)
                         assertTrue(arch.endsWith(UpdateCheckService.AUR_COMMAND));

@@ -66,6 +66,7 @@ import art.moodframe.service.provider.ProviderRegistry;
 import art.moodframe.service.provider.bfl.BflApiService;
 import art.moodframe.service.provider.gemini.GeminiApiService;
 import art.moodframe.service.provider.openai.OpenAiApiService;
+import art.moodframe.service.UpdateCheckService;
 import art.moodframe.service.trash.TrashCenter;
 import art.moodframe.service.trash.TrashEntry;
 import art.moodframe.service.trash.TrashGroup;
@@ -208,6 +209,7 @@ class MainWindowFlowsTest {
     private ExecutorService io;
     private final AtomicInteger generations = new AtomicInteger();
     private final AtomicInteger loads = new AtomicInteger();
+    private TestUpdates updates;
     private final List<String> deletions = new CopyOnWriteArrayList<>();
     private final List<String> chatWrites = new CopyOnWriteArrayList<>();
 
@@ -327,6 +329,34 @@ class MainWindowFlowsTest {
         };
     }
 
+    /*  The check for a newer version, which a test ends. No mock: Mockito would keep it for good, as its answer refers
+        to the window that waits for it, and with it every window of this test  */
+    private static final class TestUpdates extends UpdateCheckService {
+
+        private final CompletableFuture<java.util.Optional<Result>> check = new CompletableFuture<>();
+        private volatile boolean armVersionMissed;
+        private volatile boolean armHintDismissed;
+
+        TestUpdates(ApplicationConfig config) {
+            super(config, new java.util.Properties());
+        }
+
+        @Override
+        public CompletableFuture<java.util.Optional<Result>> checkAtStart() {
+            return check;
+        }
+
+        @Override
+        public boolean isArmVersionMissed() {
+            return armVersionMissed;
+        }
+
+        @Override
+        public void dismissArmHint() {
+            armHintDismissed = true;
+        }
+    }
+
     private static <T> void register(Class<T> type, T service) throws Exception {
         if (!realServices.containsKey(type))
             realServices.put(type, services().get(type));
@@ -424,6 +454,9 @@ class MainWindowFlowsTest {
         register(BrainstormService.Factory.class, () -> TestBrainstorm.service(new BrainstormRepository(database),
                 gemini, openAi, brainstormConfig));
         register(MoodAnalysisService.class, new MoodAnalysisService(gemini, openAi, config));
+
+        updates = new TestUpdates(config);
+        register(UpdateCheckService.class, updates);
 
         languageListeners = I18nManager.getChangeListenerCount();
         themeListeners = ThemeManager.getThemeListenerCount();
@@ -1924,6 +1957,47 @@ class MainWindowFlowsTest {
         waitUntil("the whole settings show", () -> window.getWidth() >= 730 && window.getHeight() >= 700);
         onFxThread(() -> ((Button) pane.lookupButton(pane.getButtonTypes().getFirst())).fire());
         waitUntil("the settings are closed", () -> !window.isShowing());
+    }
+
+    /**
+     * The Intel version on Windows on ARM points to the version for ARM behind the version number, in the language of
+     * the window; hiding the hint in its dialog removes it for good.
+     */
+    @Test
+    void theHeaderPointsToTheVersionForArm() throws Exception {
+        Label hint = (Label) root.lookup("#updateHintLabel");
+        assertFalse(hint.isVisible(), "no hint before the check");
+        updates.armVersionMissed = true;
+        updates.check.complete(java.util.Optional.empty());
+        waitUntil("the hint shows", hint::isVisible);
+        assertEquals(I18nManager.getText("update.arm.hint"), hint.getText());
+        onFxThread(() -> I18nManager.setLocale(Locale.GERMAN));
+        assertEquals(" - Version für ARM verfügbar", hint.getText());
+
+        Callable<DialogPane> dialog = () -> Window.getWindows().stream()
+                .filter((window) -> window.isShowing() && window != stage && window.getScene() != null
+                        && window.getScene().getRoot() instanceof DialogPane)
+                .map((window) -> (DialogPane) window.getScene().getRoot()).findFirst().orElse(null);
+        Platform.runLater(() -> ((Button) root.lookup("#updateButton")).fire());
+        waitUntil("the steps show", () -> dialog.call() != null);
+        DialogPane pane = onFx(dialog);
+        assertEquals(I18nManager.getText("update.arm.header"), pane.getHeaderText());
+        ButtonType hide = pane.getButtonTypes().stream()
+                .filter((type) -> I18nManager.getText("update.arm.dismiss").equals(type.getText())).findFirst()
+                .orElseThrow();
+        onFxThread(() -> ((Button) pane.lookupButton(hide)).fire());
+        waitUntil("the hint is gone", () -> !hint.isVisible());
+        assertTrue(updates.armHintDismissed, "hidden for good");
+    }
+
+    /** A newer version goes before the version for ARM, as its steps lead to the same page. */
+    @Test
+    void aNewerVersionGoesBeforeTheVersionForArm() throws Exception {
+        updates.armVersionMissed = true;
+        updates.check.complete(java.util.Optional.of(new UpdateCheckService.Result("2.1.17", "2.1.18")));
+        Label hint = (Label) root.lookup("#updateHintLabel");
+        waitUntil("the hint shows", hint::isVisible);
+        assertEquals(I18nManager.getText("update.hint"), hint.getText());
     }
 
     // ===== 9. The brainstorm =====

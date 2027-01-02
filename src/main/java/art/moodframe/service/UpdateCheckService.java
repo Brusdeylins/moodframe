@@ -4,6 +4,7 @@ import art.moodframe.config.ApplicationConfig;
 import art.moodframe.net.HttpClients;
 import art.moodframe.net.IoExecutor;
 import art.moodframe.util.VersionManager;
+import art.moodframe.util.WindowsProcessor;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -26,7 +27,8 @@ import java.util.function.Supplier;
  * the start, but not those for Linux: the .tar.gz never, the .deb only through apt, the AUR package only through an
  * AUR helper like yay. So the app reads the version from the "metadata.properties" of the site at every start, as
  * Conveyor recommends, and points the user to the update -- on macOS and Windows only seen if Conveyor's update
- * failed; it installs nothing itself.
+ * failed; it installs nothing itself. Conveyor also updates an Intel version on Windows on ARM to the next Intel
+ * version only, so the app points to the version for ARM as well.
  *
  * <p>The system properties come from Conveyor: {@code app.repositoryUrl} (the update site, only in the packaged app),
  * {@code app.version} and {@code app.dir} (the install directory). A test can replace them.</p>
@@ -233,6 +235,31 @@ public class UpdateCheckService {
             return CompletableFuture.completedFuture(Optional.empty());
         return check().thenApply((Result result) -> result.isNewer() && !isDismissed(result.available())
                 ? Optional.of(result) : Optional.empty());
+    }
+
+    /**
+     * Checks if the user is to learn of the version for ARM: the packaged app is the Intel version, which Windows
+     * emulates on an ARM processor, and the user did not hide the hint.
+     *
+     * @return true if the hint is to be shown
+     */
+    public boolean isArmVersionMissed() {
+        return isAvailable() && system.getProperty("os.name", "").startsWith("Windows")
+                && "amd64".equals(system.getProperty("os.arch")) && !config.isArmHintDismissed() && hasArmProcessor();
+    }
+
+    /**
+     * Asks Windows for the processor of the computer.
+     *
+     * @return true for ARM
+     */
+    boolean hasArmProcessor() {
+        return WindowsProcessor.isArm64();
+    }
+
+    /** Hides the hint at the version for ARM for good. */
+    public void dismissArmHint() {
+        config.setArmHintDismissed(true);
     }
 
     /**

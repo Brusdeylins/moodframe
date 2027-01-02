@@ -22,7 +22,8 @@ import java.util.concurrent.CompletableFuture;
  * Dialog with the installed and the available version of MoodFrame. A newer version comes with the steps for the
  * package -- on macOS and Windows, where Conveyor's update at the start failed, the download page; on Linux apt for
  * the .deb, the Arch package anew from the repository or, once it is in the AUR, yay or paru, the new archive for the
- * .tar.gz -- and a button to hide the hint for this version.
+ * .tar.gz -- and a button to hide the hint for this version. A second dialog tells how to get from the emulated Intel
+ * version to the one for ARM.
  *
  * @since 2.1.0
  */
@@ -94,14 +95,48 @@ public final class UpdateDialog {
         return true;
     }
 
+    /**
+     * Shows how to replace the Intel version, which Windows emulates on ARM, by the version for ARM.
+     *
+     * @param owner the window the dialog belongs to
+     * @param updates the update check
+     * @return true if the user hid the hint
+     */
+    public static boolean showArmAndWait(Window owner, UpdateCheckService updates) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.initOwner(owner);
+        alert.setTitle(I18nManager.getText("update.title"));
+        alert.setHeaderText(I18nManager.getText("update.arm.header"));
+        alert.getDialogPane().setPrefWidth(WIDTH);
+        alert.getDialogPane().setContent(armSteps());
+
+        ButtonType close = DialogButtons.close();
+        ButtonType dismiss = new ButtonType(I18nManager.getText("update.arm.dismiss"), ButtonBar.ButtonData.OTHER);
+        alert.getButtonTypes().setAll(dismiss, close);
+        ButtonBar.setButtonUniformSize(alert.getDialogPane().lookupButton(dismiss), false);
+        if (alert.showAndWait().orElse(close) != dismiss)
+            return false;
+        updates.dismissArmHint();
+        return true;
+    }
+
+    /*  The steps to the version for ARM: uninstall, then the download page; what stays and what differs  */
+    static VBox armSteps() {
+        return new VBox(6, wrapped(I18nManager.getText("update.arm.steps")), installLink(),
+                wrapped(I18nManager.getText("update.arm.notes")));
+    }
+
+    private static Hyperlink installLink() {
+        Hyperlink link = new Hyperlink(UpdateCheckService.INSTALL_URL);
+        link.setOnAction((event) -> SystemOpen.browse(UpdateCheckService.INSTALL_URL));
+        return link;
+    }
+
     /*  The steps of the update: the download page for macOS and Windows (no package), the apt, makepkg or yay command
         to copy, or the new archive with the link to the download  */
     static VBox steps(UpdateCheckService.Package kind) {
-        if (kind == null) {
-            Hyperlink link = new Hyperlink(UpdateCheckService.INSTALL_URL);
-            link.setOnAction((event) -> SystemOpen.browse(UpdateCheckService.INSTALL_URL));
-            return new VBox(6, wrapped(I18nManager.getText("update.conveyor")), link);
-        }
+        if (kind == null)
+            return new VBox(6, wrapped(I18nManager.getText("update.conveyor")), installLink());
         else if (kind == UpdateCheckService.Package.DEB) {
             TextField command = new TextField(UpdateCheckService.APT_COMMAND);
             command.setEditable(false);
@@ -114,11 +149,8 @@ public final class UpdateDialog {
             return new VBox(6, wrapped(I18nManager.getText(UpdateCheckService.AUR_PUBLISHED
                     ? "update.aur" : "update.arch")), command);
         }
-        else {
-            Hyperlink link = new Hyperlink(UpdateCheckService.INSTALL_URL);
-            link.setOnAction((event) -> SystemOpen.browse(UpdateCheckService.INSTALL_URL));
-            return new VBox(6, wrapped(I18nManager.getText("update.tarball")), link);
-        }
+        else
+            return new VBox(6, wrapped(I18nManager.getText("update.tarball")), installLink());
     }
 
     private static Label wrapped(String text) {

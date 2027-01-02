@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### IMPROVEMENT
+- Windows on ARM: an installed Intel version, which the automatic update keeps, points to the faster version for ARM
+  behind the version number and tells how to switch
 - The full view needs far less CPU while the colors of its frame turn; all animations now run at the rate of the
   screen instead of as fast as possible
 
