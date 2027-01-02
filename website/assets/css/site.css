@@ -181,7 +181,7 @@ button { font: inherit; color: inherit; }
     background: transparent; color: var(--fg-muted);
 }
 .tabs [role="tab"][aria-selected="true"] { color: var(--fg-strong); background: var(--tab-color, rgb(255 255 255 / 15%)); }
-.tabs [role="tab"] .hint { margin-left: 8px; font-size: 11px; color: var(--logo-yellow); }
+.tabs [role="tab"] .hint, .install-panel .hint { margin-left: 8px; font-size: 11px; color: var(--logo-yellow); }
 #mood .tabs { --tab-color: rgb(255 107 74 / 28%); }
 #install .tabs { --tab-color: rgb(245 184 61 / 25%); }
 /*  the columns keep the 3:2 image and the 456:1098 panel at the same height  */

@@ -89,8 +89,8 @@ const TEXT = {
         "install.mac.zip": "Or download the .zip:",
         "install.mac.notarized": "The app is not notarized by Apple, so macOS blocks the first launch: then click Open Anyway in System Settings → Privacy & Security.",
         "install.windows.button": "Download and install",
-        "install.windows.text": "Runs the installer, which also keeps <b>Mood</b>Frame up to date.",
-        "install.windows.also": "Also as",
+        "install.windows.text": "Runs the installer, which also keeps <b>Mood</b>Frame up to date. It picks the version for your processor, Intel/AMD or ARM; on ARM, videos open in the video player of Windows.",
+        "install.windows.amd64": "Intel/AMD, also as", "install.windows.arm64": "ARM, also as",
         "install.linux.text": "For Debian and Ubuntu; updates come with apt.", "install.linux.other": "Other distributions:",
         "install.packaged": "Packaged with",
         "install.by": "by Hydraulic ·", "install.updates": "checks for updates on every launch and updates itself",
@@ -181,8 +181,8 @@ const TEXT = {
         "install.mac.zip": "Oder die .zip laden:",
         "install.mac.notarized": "Die App ist nicht von Apple notarisiert, deshalb blockiert macOS den ersten Start: dann in Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.",
         "install.windows.button": "Laden und installieren",
-        "install.windows.text": "Startet das Installationsprogramm, das <b>Mood</b>Frame auch aktuell hält.",
-        "install.windows.also": "Auch als",
+        "install.windows.text": "Startet das Installationsprogramm, das <b>Mood</b>Frame auch aktuell hält. Es wählt die Version für deinen Prozessor, Intel/AMD oder ARM; auf ARM öffnen sich Videos im Video-Player von Windows.",
+        "install.windows.amd64": "Intel/AMD, auch als", "install.windows.arm64": "ARM, auch als",
         "install.linux.text": "Für Debian und Ubuntu; Updates kommen über\u00a0apt.", "install.linux.other": "Andere Distributionen:",
         "install.packaged": "Paketiert mit",
         "install.by": "von Hydraulic ·", "install.updates": "prüft bei jedem Start auf Updates und aktualisiert sich selbst",
@@ -229,6 +229,20 @@ function detectOS () {
     if (platform.includes("linux") || agent.includes("linux") || agent.includes("x11"))
         return "linux"
     return null
+}
+
+/*  marks the direct downloads for the processor of a Windows visitor; the installer picks the version itself. Only
+    Chromium browsers tell the processor, in the others no line is marked  */
+async function markProcessor () {
+    try {
+        const { architecture } = await navigator.userAgentData.getHighEntropyValues([ "architecture" ])
+        const cpu = { arm: "arm64", x86: "amd64" }[architecture]
+        if (cpu !== undefined)
+            document.querySelector(`[data-cpu="${cpu}"] .hint`).hidden = false
+    }
+    catch (e) {
+        /*  not told  */
+    }
 }
 
 function applyLanguage () {
@@ -389,6 +403,8 @@ function init () {
             selectOS(state.os)
             document.querySelector(`[data-os="${state.os}"] .hint`).hidden = false
         }
+        if (state.os === "windows")
+            markProcessor()
         document.querySelector("[data-install-button]").addEventListener("click", () => {
             if (state.os !== null)
                 selectOS(state.os)

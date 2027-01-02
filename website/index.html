@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="assets/img/favicon-64.png">
     <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
     <link rel="preload" href="assets/fonts/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="assets/css/site.css?v=20270102a">
+    <link rel="stylesheet" href="assets/css/site.css?v=20270102b">
 </head>
 <body>
 
@@ -322,11 +322,15 @@
 
             <div class="install-panel" role="tabpanel" data-os-panel="windows" hidden>
                 <div class="actions"><a class="button primary" href="https://moodframe.art/download/moodframe.exe" data-i18n="install.windows.button">Download and install</a></div>
-                <p data-i18n-html="install.windows.text">Runs the installer, which also keeps <b>Mood</b>Frame up to date.</p>
-                <p><span data-i18n="install.windows.also">Also as</span>
+                <p data-i18n-html="install.windows.text">Runs the installer, which also keeps <b>Mood</b>Frame up to date. It picks the version for your processor, Intel/AMD or ARM; on ARM, videos open in the video player of Windows.</p>
+                <p data-cpu="amd64"><span data-i18n="install.windows.amd64">Intel/AMD, also as</span>
                     <a data-file="moodframe-{v}.x64.msix" href="#install">.msix</a> ·
                     <a href="https://moodframe.art/download/moodframe.appinstaller">.appinstaller</a> ·
-                    <a data-file="moodframe-{v}-windows-amd64.zip" href="#install">.zip</a></p>
+                    <a data-file="moodframe-{v}-windows-amd64.zip" href="#install">.zip</a><span class="hint" data-i18n="install.yours" hidden>Your system</span></p>
+                <p data-cpu="arm64"><span data-i18n="install.windows.arm64">ARM, also as</span>
+                    <a data-file="moodframe-{v}.arm64.msix" href="#install">.msix</a> ·
+                    <a href="https://moodframe.art/download/moodframe-arm64.appinstaller">.appinstaller</a> ·
+                    <a data-file="moodframe-{v}-windows-aarch64.zip" href="#install">.zip</a><span class="hint" data-i18n="install.yours" hidden>Your system</span></p>
             </div>
 
             <div class="install-panel" role="tabpanel" data-os-panel="linux" hidden>
@@ -378,6 +382,6 @@
     </div>
 </footer>
 
-<script src="assets/js/site.js?v=20270102a" defer></script>
+<script src="assets/js/site.js?v=20270102b" defer></script>
 </body>
 </html>
