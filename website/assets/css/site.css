@@ -231,7 +231,7 @@ button { font: inherit; color: inherit; }
 .frame-text td.exact { color: #3fb950; }
 .frame-text td.closest { color: #d29922; }
 
-/*  more: nine tiles with a line icon in the logo colors, three per row, so the grid stays closed  */
+/*  more: twelve tiles with a line icon in the logo colors, three per row, so the grid stays closed  */
 .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 28px 0 0; padding: 0; list-style: none; }
 .features li {
     display: grid; align-content: start; gap: 6px; padding: 22px; border-radius: 14px;
@@ -266,6 +266,7 @@ button { font: inherit; color: inherit; }
 .provider .logo { font: 700 24px var(--font-display); color: var(--fg); }
 .provider .logo img { height: 32px; width: auto; }
 .provider .models { font-size: 14px; color: var(--fg-muted); }
+.providers-note { margin: 18px 0 0; font-size: 14px; color: var(--fg-muted); }
 
 /*  install: the tab of the detected system is open; commands as on Conveyor's download page  */
 .terminal {

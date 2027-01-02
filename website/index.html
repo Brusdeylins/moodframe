@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="assets/img/favicon-64.png">
     <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
     <link rel="preload" href="assets/fonts/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="assets/css/site.css?v=20261116c">
+    <link rel="stylesheet" href="assets/css/site.css?v=20270102a">
 </head>
 <body>
 
@@ -202,7 +202,7 @@
                 <ol class="steps">
                     <li style="--dot: #ff6b4a"><b data-i18n="brainstorm.step1">Describe your idea</b><span data-i18n="brainstorm.step1.text">A sentence is enough, or a link to a YouTube&nbsp;video.</span></li>
                     <li style="--dot: #f5b83d"><b data-i18n="brainstorm.step2">Answer a few questions</b><span data-i18n="brainstorm.step2.text">The assistant asks back, researches the web and checks the facts.</span></li>
-                    <li style="--dot: #2fb8a6"><b data-i18n="brainstorm.step3">Adopt the draft</b><span data-i18n="brainstorm.step3.text">Prompt, mood, frame, model, resolution and saved images go to the main window with one&nbsp;click.</span></li>
+                    <li style="--dot: #2fb8a6"><b data-i18n="brainstorm.step3">Adopt the draft</b><span data-i18n="brainstorm.step3.text">Prompt, mood, frame, model, resolution and saved images go to the main window with one click. Or the assistant generates 1 to 4 images in the background while you go on&nbsp;chatting.</span></li>
                     <li style="--dot: #5b6ee1"><b data-i18n="brainstorm.step4">Next round</b><span data-i18n="brainstorm.step4.text">Ask for the next image: one chat can plan a whole&nbsp;series.</span></li>
                 </ol>
                 <ul class="points">
@@ -223,47 +223,62 @@
                 <li style="--dot: #ff6b4a">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="12" rx="2"/><rect x="9" y="3" width="12" height="12" rx="2"/></svg>
                     <b data-i18n="more.combine">Combine and edit</b>
-                    <span data-i18n="more.combine.text">Attach up to 10 images (depending on the model) for a collage, a combination or an edit with a new prompt or mood.</span>
+                    <span data-i18n="more.combine.text">Attach up to 14 images (depending on the model) for a collage, a combination or an edit with a new prompt or&nbsp;mood.</span>
                 </li>
                 <li style="--dot: #f5b83d">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><circle cx="12" cy="10" r="2.5"/><path d="M7.5 17a4.5 4.5 0 0 1 9 0"/></svg>
+                    <b data-i18n="more.cutout">Cut out and upscale</b>
+                    <span data-i18n="more.cutout.text">Free the subject on a transparent background or enlarge an image to up to 8K, right in the full view, with Nano&nbsp;Banana&nbsp;3.</span>
+                </li>
+                <li style="--dot: #2fb8a6">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
+                    <b data-i18n="more.saved">Saved images</b>
+                    <span data-i18n="more.saved.text">Save a logo or a product photo once and attach it again with two clicks, with its own instruction for the prompt if you&nbsp;like.</span>
+                </li>
+                <li style="--dot: #5b6ee1">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 17l5-4 4 3 4-5 5 5"/></svg>
+                    <b data-i18n="more.formats">Your image formats</b>
+                    <span data-i18n="more.formats.text">PNG, JPEG, WebP, SVG, GIF, TIFF and BMP, plus HEIC and AVIF photos through the codec of your&nbsp;system.</span>
+                </li>
+                <li style="--dot: #ff6b4a">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg>
                     <b data-i18n="more.infographic">Infographics</b>
                     <span data-i18n="more.infographic.text">Brainstorm gathers the facts from the web or a YouTube video and lays them out as an infographic, with the frame Text in Image.</span>
                 </li>
-                <li style="--dot: #2fb8a6">
+                <li style="--dot: #f5b83d">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg>
                     <b data-i18n="more.video">Video</b>
                     <span data-i18n="more.video.text">Video clips with Gemini Omni, in the same chats as your images.</span>
                 </li>
-                <li style="--dot: #5b6ee1">
+                <li style="--dot: #2fb8a6">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg>
                     <b data-i18n="more.costs">Costs in view</b>
                     <span data-i18n="more.costs.text">The price shows before you send, the costs per image and per chat&nbsp;afterwards.</span>
                 </li>
-                <li style="--dot: #ff6b4a">
+                <li style="--dot: #5b6ee1">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
                     <b data-i18n="more.trash">One trash</b>
-                    <span data-i18n="more.trash.text">Chats, images, building blocks, moods and frames, all restorable.</span>
+                    <span data-i18n="more.trash.text">Chats, images, saved images, building blocks, moods and frames, all&nbsp;restorable.</span>
                 </li>
-                <li style="--dot: #f5b83d">
+                <li style="--dot: #ff6b4a">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
                     <b data-i18n="more.share">Share moods</b>
                     <span data-i18n="more.share.text">Export your moods as a file and import them on another machine.</span>
                 </li>
-                <li style="--dot: #2fb8a6">
+                <li style="--dot: #f5b83d">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>
                     <b data-i18n="more.themes">Seven themes</b>
                     <span data-i18n="more.themes.text">Light and dark, from Primer and Nord to Cupertino and Dracula.</span>
                 </li>
-                <li style="--dot: #5b6ee1">
+                <li style="--dot: #2fb8a6">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
                     <b data-i18n="more.network">Corporate networks</b>
                     <span data-i18n="more.network.text">Proxy settings and your own root certificates, also for networks with TLS&nbsp;inspection.</span>
                 </li>
-                <li style="--dot: #ff6b4a">
+                <li style="--dot: #5b6ee1">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V4M9.5 13v1M14.5 13v1M2 12.5v2M22 12.5v2"/><circle cx="12" cy="3.5" r=".5"/></svg>
                     <b data-i18n="more.mcp">AI agents (MCP)</b>
-                    <span data-i18n="more.mcp.text">Agents like Claude Code read your library, edit moods and blocks and generate images through the built-in MCP server, local only and with a&nbsp;token.</span>
+                    <span data-i18n="more.mcp.text">Agents like Claude Code read your library and brainstorms, edit moods and blocks, generate and edit images and watch YouTube videos through the built-in MCP server, local only and with a&nbsp;token.</span>
                 </li>
         </ul>
     </section>
@@ -276,9 +291,10 @@
         <div class="providers">
             <!--  TODO: official logos of the providers, monochrome white, as assets/img/logo-*.svg  -->
             <div class="provider"><div class="logo">Black Forest Labs</div><div class="models">FLUX 3 · FLUX.2</div></div>
-            <div class="provider"><div class="logo">Google Gemini</div><div class="models" data-i18n="models.gemini">Nano Banana · Omni&nbsp;video&nbsp;·&nbsp;Brainstorm</div></div>
+            <div class="provider"><div class="logo">Google Gemini</div><div class="models" data-i18n="models.gemini">Nano Banana 3 · Nano&nbsp;Banana&nbsp;Pro · Omni&nbsp;video&nbsp;·&nbsp;Brainstorm</div></div>
             <div class="provider"><div class="logo">OpenAI</div><div class="models" data-i18n="models.openai">OpenAI or your own compatible&nbsp;gateway · Brainstorm&nbsp;(with&nbsp;web&nbsp;search)</div></div>
         </div>
+        <p class="providers-note" data-i18n="models.billing">Google Gemini needs a Google project with billing enabled: the free tier includes neither Nano Banana nor Google&nbsp;Search.</p>
     </section>
 
     <!--  install: the tab of the detected system is open; commands and files as on Conveyor's download page  -->
@@ -338,9 +354,9 @@
                 <li><b data-i18n="ai.accept">Accepted on evidence</b><span data-i18n="ai.accept.text">The person checks that evidence, not the code, and then tries the change live in the&nbsp;app.</span></li>
             </ul>
             <dl class="stats">
-                <div style="--dot: #ff6b4a"><dt data-i18n="ai.stat.code.value">41,000</dt><dd data-i18n="ai.stat.code">lines of Java code</dd></div>
-                <div style="--dot: #2fb8a6"><dt data-i18n="ai.stat.tests.value">17,000</dt><dd data-i18n="ai.stat.tests">lines of test code</dd></div>
-                <div style="--dot: #5b6ee1"><dt>630</dt><dd data-i18n="ai.stat.count">automated tests</dd></div>
+                <div style="--dot: #ff6b4a"><dt data-i18n="ai.stat.code.value">48,000</dt><dd data-i18n="ai.stat.code">lines of Java code</dd></div>
+                <div style="--dot: #2fb8a6"><dt data-i18n="ai.stat.tests.value">33,000</dt><dd data-i18n="ai.stat.tests">lines of test code</dd></div>
+                <div style="--dot: #5b6ee1"><dt data-i18n="ai.stat.count.value">1,236</dt><dd data-i18n="ai.stat.count">automated tests</dd></div>
             </dl>
         </div>
     </section>
@@ -362,6 +378,6 @@
     </div>
 </footer>
 
-<script src="assets/js/site.js?v=20261116c" defer></script>
+<script src="assets/js/site.js?v=20270102a" defer></script>
 </body>
 </html>

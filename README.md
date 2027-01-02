@@ -59,18 +59,20 @@ Google and BFL are not checked. A compatible gateway takes part as soon as it an
 
 ## And there's more
 
-- **Combine and edit:** attach up to 10 images (depending on the model) for a collage, a combination or an edit with a
+- **Combine and edit:** attach up to 14 images (depending on the model) for a collage, a combination or an edit with a
   new prompt or mood; PNG, JPEG, WebP, SVG, GIF, TIFF and BMP, and HEIC and AVIF photos through the codec of the
   system, each standing upright
 - **Saved images:** save a logo, a word mark or a product photo once with a description and attach it again with two
   clicks; "Reuse" attaches it as well. An optional prompt instruction (e.g. "show the lettering in white") goes into
   the prompt for this image only, as `Image <n>: <instruction>` by its position among the attached images
+- **Cut out and upscale:** free the subject on a transparent background or enlarge an image to 2K, 4K or 8K, right in
+  the full view, with Nano Banana 3
 - **Infographics:** Brainstorm gathers the facts from the web or a YouTube video and lays them out as an infographic,
   with the frame Text in Image
 - **Camera dialog:** camera type, lens, aperture, perspective and shot size, with an example image for every stage
 - **Video:** video clips with Gemini Omni, in the same chats as your images
 - **Costs in view:** the price shows before you send, the costs per image and per chat afterwards
-- **One trash:** chats, images, building blocks, moods and frames, all restorable
+- **One trash:** chats, images, saved images, building blocks, moods and frames, all restorable
 - **Share moods:** export your moods as a file and import them on another machine
 - **Seven themes:** light and dark, from Primer and Nord to Cupertino and Dracula
 - **Corporate networks:** proxy settings and your own root certificates, also for networks with TLS inspection
@@ -80,7 +82,7 @@ Google and BFL are not checked. A compatible gateway takes part as soon as it an
 | Provider | Models |
 |---|---|
 | Black Forest Labs | FLUX 3 · FLUX.2 |
-| Google Gemini | Nano Banana · Omni video · Brainstorm |
+| Google Gemini | Nano Banana 3 · Nano Banana Pro · Omni video · Brainstorm |
 | OpenAI | OpenAI or your own compatible gateway · Brainstorm (with web search) |
 
 Your keys stay on your machine, encrypted.
@@ -179,7 +181,7 @@ Not one line of MoodFrame's code was typed by a human.
   checks.
 - **Accepted on evidence:** the person checks that evidence, not the code, and then tries the change live in the app.
 
-About 44,000 lines of Java code, 29,000 lines of test code and 1,078 automated tests.
+About 48,000 lines of Java code, 33,000 lines of test code and 1,236 automated tests.
 
 ## Build and run
 
