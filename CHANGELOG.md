@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 2.1.14 (2027-01-02)
 
 ### FEATURE
 - Brainstorm: the assistant generates the draft in the background on request: it asks how many images (1 to 4), they
